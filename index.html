@@ -1141,6 +1141,8 @@ button{cursor:pointer}
 </style>
 <link rel="stylesheet" href="/tokayo.css">
 <script defer src="/tokayo.js"></script>
+<link rel="stylesheet" href="/venta-asistida.css">
+<script defer src="/venta-asistida.js"></script>
 </head>
 
 <body>
@@ -1455,6 +1457,7 @@ Selecciona una rifa
 </button>
 
 <button type="button" class="btn-dark" aria-haspopup="dialog" aria-controls="guiaUsuarioMass" onclick="abrirGuiaUsuarioMass(RIFA_ID)">Preguntas frecuentes del usuario</button>
+<button type="button" id="abrirVentaAsistida" class="btn-dark" hidden aria-haspopup="dialog" aria-controls="ventaAsistida">MASS Venta Asistida Pro</button>
 <button type="button" class="btn-dark" data-tokayo="participante" aria-haspopup="dialog" aria-controls="tokayoMass">Pregúntale a TOKAYO</button>
 
 <button
@@ -68450,6 +68453,7 @@ if (tituloNumeros) {
 }
 
 RIFA_ID = null;
+document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
 sessionStorage.removeItem(
   "rifa_actual_id"
@@ -75622,6 +75626,7 @@ const contactoSoporteHtml =
 	if (rifasOrg.length === 0) {
 
     RIFA_ID = null;
+    document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
 	actualizarBotonesCompraSorteo();
 
@@ -85862,6 +85867,7 @@ async function abrirRifa(rifaId){
     restaurarContenidoDinamicaDespuesPerfilOrganizador();
 
     RIFA_ID = rifaId;
+    document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
     ocultarBarraSocialRifa();
 
@@ -86611,6 +86617,7 @@ if (cardSorteo) {
     if(zonaRifa) zonaRifa.style.display = "none";
 
 RIFA_ID = null;
+document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
 sessionStorage.removeItem(
   "rifa_actual_id"
@@ -121131,6 +121138,33 @@ if (data.estado_verificacion === "en_revision") {
     }
 }
 </script>
+
+<dialog class="mva-shell" id="ventaAsistida" aria-labelledby="mvaTitulo">
+  <div class="mva-body" id="mvaVendedor">
+    <header class="mva-head"><h2 id="mvaTitulo">MASS Venta Asistida Pro</h2><button class="mva-link" id="mvaCerrar" type="button">Cerrar</button></header>
+    <p class="mva-rifa" id="mvaRifa"></p>
+    <form id="mvaFormulario">
+      <label>Nombre del comprador<input id="mvaNombre" autocomplete="off" required></label>
+      <label>Números base<input id="mvaNumeros" required placeholder="Ej. 07, 12" aria-describedby="mvaAyudaNumeros"></label>
+      <p class="mva-help" id="mvaAyudaNumeros">Separa los números con una coma.</p>
+      <div class="mva-columns">
+        <label>Moneda<select id="mvaMoneda" required></select></label>
+        <label>Quién recibirá el pago<select id="mvaReceptor" required>
+          <option value="">Elige el receptor</option><option value="vendedor">Vendedor</option><option value="organizador">Organizador</option>
+        </select></label>
+      </div>
+      <button class="mva-primary" type="submit">Preparar folio</button>
+    </form>
+    <section id="mvaResumen" hidden><h3 id="mvaEstado" tabindex="-1"></h3>
+      <dl class="mva-lines" id="mvaDatos"></dl>
+      <button id="mvaPasar" class="mva-primary" type="button">Pasar al comprador</button>
+      <button id="mvaNueva" class="mva-link" type="button">Preparar otro folio</button>
+    </section>
+    <p id="mvaAviso" role="status" class="mva-status"></p>
+    <button id="mvaReintentar" type="button" class="mva-link" hidden>Volver a consultar</button>
+  </div>
+  <div id="mvaInvitado" hidden></div>
+</dialog>
 
 </body>
 </html>
