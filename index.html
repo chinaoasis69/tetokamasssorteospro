@@ -112462,6 +112462,78 @@ async function (
 
 };
 
+async function cargarTarifaVentaAsistidaAdmin(tarjeta) {
+    const estado = tarjeta.querySelector('[role="status"]');
+    const boton = tarjeta.querySelector("button");
+    boton.disabled = true;
+    boton.hidden = true;
+    boton.onclick = null;
+    estado.textContent = "Consultando tarifa…";
+
+    function permitirConsulta(mensaje) {
+        estado.textContent = mensaje;
+        boton.textContent = "Volver a consultar";
+        boton.onclick = () => cargarTarifaVentaAsistidaAdmin(tarjeta);
+        boton.hidden = false;
+        boton.disabled = false;
+    }
+
+    try {
+        const { data, error } = await supabaseClient.rpc("listar_complementos_mass_super_admin_seguro");
+        if (error || data?.ok !== true || !Array.isArray(data.paquetes)) {
+            throw new Error("CATALOGO_NO_DISPONIBLE");
+        }
+        const coincidencias = data.paquetes.filter(p =>
+            p.complemento_codigo === "venta_asistida_pro" && p.codigo === "venta_asistida_1"
+        );
+        const paquete = coincidencias[0];
+        const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+        if (coincidencias.length !== 1 || paquete.tipo_paquete !== "base" ||
+            paquete.unidad_comercial !== "plaza_vendedor" || Number(paquete.capacidad_unidades) !== 1 ||
+            Number(paquete.duracion_meses) !== 1 || !uuid.test(paquete.paquete_id) ||
+            !Number.isInteger(paquete.version) || paquete.version < 1) {
+            permitirConsulta("No se pudo identificar el paquete mensual de una plaza de vendedor.");
+            return;
+        }
+        if (paquete.precio_usd !== null) {
+            const precio = Number(paquete.precio_usd);
+            if (!Number.isFinite(precio) || precio <= 0) throw new Error("PRECIO_INVALIDO");
+            estado.textContent = "Tarifa registrada: " + precio.toFixed(2) + " USD al mes por una plaza de vendedor.";
+            return;
+        }
+
+        estado.textContent = "Tarifa inicial pendiente para una plaza de vendedor.";
+        boton.textContent = "Registrar tarifa de 19.99 USD al mes";
+        boton.hidden = false;
+        boton.disabled = false;
+        boton.onclick = async () => {
+            if (boton.disabled) return;
+            boton.disabled = true;
+            estado.textContent = "Guardando tarifa…";
+            try {
+                const { data: registro, error: fallo } = await supabaseClient.rpc(
+                    "guardar_precio_paquete_complemento_super_admin_segura", {
+                        p_paquete_id: paquete.paquete_id,
+                        p_precio_usd: 19.99,
+                        p_version_esperada: paquete.version,
+                        p_motivo: "Tarifa inicial de MASS VENTA ASISTIDA PRO por una plaza mensual de vendedor."
+                    }
+                );
+                if (fallo || registro?.ok !== true || registro.paquete_id !== paquete.paquete_id ||
+                    Number(registro.precio_usd_nuevo) !== 19.99 || !uuid.test(registro.auditoria_id)) {
+                    throw new Error("GUARDADO_SIN_CONFIRMAR");
+                }
+            } catch {
+                permitirConsulta("No se pudo confirmar el guardado. Consulta el precio registrado.");
+                return;
+            }
+            await cargarTarifaVentaAsistidaAdmin(tarjeta);
+        };
+    } catch {
+        permitirConsulta("No se pudo leer el catálogo con esta sesión de Súper Admin.");
+    }
+}
+
 async function mostrarBillingSuperAdmin(){
 
 	if(!(await verificarAccesoSuperAdmin())) return;
@@ -112550,6 +112622,12 @@ const pagosPendientesBilling = (suscripcionesBilling || [])
 
     cont.innerHTML = `
         <h2>💳 Billing / Cobros</h2>
+
+<div class="card" id="tarifaVentaAsistidaAdmin">
+    <h3>MASS VENTA ASISTIDA PRO</h3>
+    <p role="status"></p>
+    <button type="button" hidden disabled></button>
+</div>
 
 <div class="card">
   <h3>💱 Monedas para planes</h3>
@@ -112910,6 +112988,7 @@ ${s.estado === "suspendido" || s.estado === "vencido"
 </div>	
 
     `;
+    await cargarTarifaVentaAsistidaAdmin(cont.querySelector("#tarifaVentaAsistidaAdmin"));
 }	
 
 function filtrarSuscripcionesBilling(){
