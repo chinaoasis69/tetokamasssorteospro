@@ -112479,21 +112479,30 @@ async function cargarTarifaVentaAsistidaAdmin(tarjeta) {
     }
 
     try {
-        const { data, error } = await supabaseClient.rpc("listar_complementos_mass_super_admin_seguro");
-        if (error || data?.ok !== true || !Array.isArray(data.paquetes)) {
-            throw new Error("CATALOGO_NO_DISPONIBLE");
-        }
-        const coincidencias = data.paquetes.filter(p =>
-            p.complemento_codigo === "venta_asistida_pro" && p.codigo === "venta_asistida_1"
-        );
-        const paquete = coincidencias[0];
-        const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-        if (coincidencias.length !== 1 || paquete.tipo_paquete !== "base" ||
-            paquete.unidad_comercial !== "plaza_vendedor" || Number(paquete.capacidad_unidades) !== 1 ||
-            Number(paquete.duracion_meses) !== 1 || !uuid.test(paquete.paquete_id) ||
-            !Number.isInteger(paquete.version) || paquete.version < 1) {
-            permitirConsulta("No se pudo identificar el paquete mensual de una plaza de vendedor.");
+        const { data, error } = await supabaseClient.rpc("consultar_tarifa_venta_asistida_super_admin_segura");
+        if (error?.code === "PGRST202") {
+            permitirConsulta("La consulta de tarifa aún no está disponible. Comprueba la instalación del bloque VENTA-ASISTIDA-13 en Supabase.");
             return;
+        }
+        if (error?.code === "42501") {
+            permitirConsulta("Para consultar la tarifa, entra con tu cuenta de Súper Admin.");
+            return;
+        }
+        if (error) throw error;
+        if (data?.codigo === "PAQUETE_NO_ENCONTRADO") {
+            permitirConsulta("El catálogo no contiene el paquete mensual de una plaza de vendedor con la configuración esperada.");
+            return;
+        }
+        if (data?.codigo === "PAQUETE_DUPLICADO") {
+            permitirConsulta("El catálogo contiene más de una coincidencia para este paquete.");
+            return;
+        }
+        const paquete = data?.paquete;
+        const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+        if (data?.ok !== true || !uuid.test(paquete?.paquete_id) ||
+            !Number.isInteger(paquete.version) || paquete.version < 1 ||
+            !Object.prototype.hasOwnProperty.call(paquete, "precio_usd")) {
+            throw new Error("RESPUESTA_DE_TARIFA_INVALIDA");
         }
         if (paquete.precio_usd !== null) {
             const precio = Number(paquete.precio_usd);
