@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://yrmuxelajgmmonbbvshj.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Revisión del comprador · MASS</title>
+<link rel="stylesheet" href="/venta-asistida.css"><script defer src="/venta-asistida-comprador.js"></script>
+</head><body class="mva-guest"><main class="mva-body">
+<h1 id="titulo" tabindex="-1">Revisa tu folio</h1>
+<p id="aviso" role="status" class="mva-status">Abre esta pantalla desde el folio del vendedor.</p>
+<form id="aceptacion" hidden>
+  <dl class="mva-lines" id="datos"></dl>
+  <details open><summary id="reglaTitulo">Reglas oficiales</summary>
+    <p id="regla" class="mva-rules" tabindex="0"></p>
+  </details>
+  <label>Escribe tu nombre como aparece en el folio<input id="nombre" type="text" required autocomplete="off"></label>
+  <label class="mva-consent"><input id="confirmo" type="checkbox" required><span id="declaracion"></span></label>
+  <button id="aceptar" type="submit" class="mva-primary">Aceptar reglas del folio</button>
+</form>
+<button id="reintentar" class="mva-link" type="button" hidden>Volver a consultar</button>
+<button id="devolver" class="mva-link" type="button" hidden>Devolver al vendedor</button>
+</main></body></html>

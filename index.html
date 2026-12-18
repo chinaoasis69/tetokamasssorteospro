@@ -13,6 +13,21 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
+#tarifaVentaAsistidaAdmin .tarifas-vendedores {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem;
+  margin:1rem 0;
+}
+#tarifaVentaAsistidaAdmin .tarifas-vendedores:empty { display:none; }
+#tarifaVentaAsistidaAdmin .tarifas-vendedores div {
+  border:1px solid #525252; padding:.7rem .45rem; border-radius:8px;
+}
+#tarifaVentaAsistidaAdmin dt { font-size:.9rem; color:#ddd; }
+#tarifaVentaAsistidaAdmin dd { margin:.35rem 0 0; font-weight:700; }
+#tarifaVentaAsistidaAdmin dd small { display:block; font-weight:400; color:#ddd; margin-top:.2rem; }
+@media (min-width:700px) {
+  #tarifaVentaAsistidaAdmin .tarifas-vendedores { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+
 *{box-sizing:border-box}
 body{
   margin:0;
@@ -1141,6 +1156,8 @@ button{cursor:pointer}
 </style>
 <link rel="stylesheet" href="/tokayo.css">
 <script defer src="/tokayo.js"></script>
+<link rel="stylesheet" href="/venta-asistida.css">
+<script defer src="/venta-asistida.js"></script>
 </head>
 
 <body>
@@ -1455,6 +1472,7 @@ Selecciona una rifa
 </button>
 
 <button type="button" class="btn-dark" aria-haspopup="dialog" aria-controls="guiaUsuarioMass" onclick="abrirGuiaUsuarioMass(RIFA_ID)">Preguntas frecuentes del usuario</button>
+<button type="button" id="abrirVentaAsistida" class="btn-dark" hidden aria-haspopup="dialog" aria-controls="ventaAsistida">MASS Venta Asistida Pro</button>
 <button type="button" class="btn-dark" data-tokayo="participante" aria-haspopup="dialog" aria-controls="tokayoMass">Pregúntale a TOKAYO</button>
 
 <button
@@ -68450,6 +68468,7 @@ if (tituloNumeros) {
 }
 
 RIFA_ID = null;
+document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
 sessionStorage.removeItem(
   "rifa_actual_id"
@@ -75622,6 +75641,7 @@ const contactoSoporteHtml =
 	if (rifasOrg.length === 0) {
 
     RIFA_ID = null;
+    document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
 	actualizarBotonesCompraSorteo();
 
@@ -85862,6 +85882,7 @@ async function abrirRifa(rifaId){
     restaurarContenidoDinamicaDespuesPerfilOrganizador();
 
     RIFA_ID = rifaId;
+    document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
     ocultarBarraSocialRifa();
 
@@ -86611,6 +86632,7 @@ if (cardSorteo) {
     if(zonaRifa) zonaRifa.style.display = "none";
 
 RIFA_ID = null;
+document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
 sessionStorage.removeItem(
   "rifa_actual_id"
@@ -112455,6 +112477,106 @@ async function (
 
 };
 
+async function cargarTarifaVentaAsistidaAdmin(tarjeta) {
+    const estado = tarjeta.querySelector('[role="status"]');
+    const boton = tarjeta.querySelector("button");
+    const lista = tarjeta.querySelector("dl");
+    lista.replaceChildren();
+    boton.disabled = true;
+    boton.hidden = true;
+    boton.onclick = null;
+    estado.textContent = "Consultando tarifas…";
+
+    function reconsultar(mensaje) {
+        estado.textContent = mensaje;
+        boton.textContent = "Volver a consultar";
+        boton.onclick = () => cargarTarifaVentaAsistidaAdmin(tarjeta);
+        boton.hidden = false;
+        boton.disabled = false;
+    }
+
+    try {
+        const { data, error } = await supabaseClient.rpc("consultar_tarifa_venta_asistida_super_admin_segura");
+        if (error?.code === "PGRST202") {
+            reconsultar("Instala el bloque VENTA-ASISTIDA-14 en Supabase para consultar las tarifas.");
+            return;
+        }
+        if (error?.code === "42501") {
+            reconsultar("Para consultar las tarifas, entra con tu cuenta de Súper Admin.");
+            return;
+        }
+        if (error || data?.ok !== true) throw new Error("CATALOGO_NO_DISPONIBLE");
+
+        // Mientras el proyecto tiene el bloque 13, la plaza individual conserva su consulta y guardado.
+        const anterior = !Array.isArray(data.paquetes) && data.paquete;
+        const paquetes = anterior
+            ? [{ ...data.paquete, codigo: "venta_asistida_1", tarifa_inicial_usd: 19.99 }]
+            : data.paquetes;
+        const titulos = {
+            venta_asistida_1: "1 vendedor",
+            venta_asistida_3: "3 vendedores",
+            venta_asistida_10: "10 vendedores",
+            venta_asistida_extra_1: "1 vendedor adicional"
+        };
+        if (!Array.isArray(paquetes) || paquetes.length !== (anterior ? 1 : 4) ||
+            new Set(paquetes.map(p => p.codigo)).size !== paquetes.length) throw new Error("PAQUETES_INVALIDOS");
+
+        const filas = document.createDocumentFragment();
+        const pendientes = paquetes.filter(p => p.precio_usd === null).length;
+        for (const p of paquetes) {
+            const pendiente = p.precio_usd === null;
+            const importe = Number(pendiente ? p.tarifa_inicial_usd : p.precio_usd);
+            if (!Object.prototype.hasOwnProperty.call(titulos, p.codigo) ||
+                !Number.isFinite(importe) || importe <= 0 || !p.paquete_id ||
+                !Number.isInteger(p.version) || p.version < 1) throw new Error("PAQUETE_INVALIDO");
+
+            const celda = document.createElement("div");
+            const titulo = document.createElement("dt");
+            titulo.textContent = titulos[p.codigo];
+            const precio = document.createElement("dd");
+            precio.textContent = importe.toFixed(2) + " USD/mes";
+            if (pendientes) {
+                const detalle = document.createElement("small");
+                detalle.textContent = pendiente ? "Pendiente de registro" : "Registrada";
+                precio.append(detalle);
+            }
+            celda.append(titulo, precio);
+            filas.append(celda);
+        }
+        lista.replaceChildren(filas);
+        if (anterior) {
+            estado.textContent = "Instala el bloque VENTA-ASISTIDA-14 para ver las cuatro tarifas.";
+        } else {
+            estado.textContent = pendientes ? "" : "Las cuatro tarifas están registradas.";
+        }
+        if (!pendientes) return;
+
+        boton.textContent = anterior ? "Registrar tarifa de 19.99 USD al mes" : "Registrar tarifas pendientes";
+        boton.hidden = false;
+        boton.disabled = false;
+        boton.onclick = async () => {
+            if (boton.disabled) return;
+            boton.disabled = true;
+            estado.textContent = "Registrando tarifas…";
+            try {
+                const respuesta = anterior
+                    ? await supabaseClient.rpc("guardar_precio_paquete_complemento_super_admin_segura", {
+                        p_paquete_id: anterior.paquete_id, p_version_esperada: anterior.version,
+                        p_precio_usd: 19.99, p_motivo: "Tarifa inicial de una plaza mensual de vendedor."
+                    })
+                    : await supabaseClient.rpc("registrar_tarifas_iniciales_venta_asistida_super_admin_segura");
+                if (respuesta.error || respuesta.data?.ok !== true) throw new Error("REGISTRO_SIN_CONFIRMAR");
+            } catch {
+                reconsultar("No se pudo confirmar el guardado. Vuelve a consultar las tarifas.");
+                return;
+            }
+            await cargarTarifaVentaAsistidaAdmin(tarjeta);
+        };
+    } catch {
+        reconsultar("No se pudo consultar el catálogo mensual de vendedores.");
+    }
+}
+
 async function mostrarBillingSuperAdmin(){
 
 	if(!(await verificarAccesoSuperAdmin())) return;
@@ -112543,6 +112665,13 @@ const pagosPendientesBilling = (suscripcionesBilling || [])
 
     cont.innerHTML = `
         <h2>💳 Billing / Cobros</h2>
+
+<div class="card" id="tarifaVentaAsistidaAdmin">
+    <h3>MASS VENTA ASISTIDA PRO</h3>
+    <dl class="tarifas-vendedores"></dl>
+    <p role="status"></p>
+    <button type="button" hidden disabled></button>
+</div>
 
 <div class="card">
   <h3>💱 Monedas para planes</h3>
@@ -112903,6 +113032,7 @@ ${s.estado === "suspendido" || s.estado === "vencido"
 </div>	
 
     `;
+    await cargarTarifaVentaAsistidaAdmin(cont.querySelector("#tarifaVentaAsistidaAdmin"));
 }	
 
 function filtrarSuscripcionesBilling(){
@@ -121131,6 +121261,33 @@ if (data.estado_verificacion === "en_revision") {
     }
 }
 </script>
+
+<dialog class="mva-shell" id="ventaAsistida" aria-labelledby="mvaTitulo">
+  <div class="mva-body" id="mvaVendedor">
+    <header class="mva-head"><h2 id="mvaTitulo">MASS Venta Asistida Pro</h2><button class="mva-link" id="mvaCerrar" type="button">Cerrar</button></header>
+    <p class="mva-rifa" id="mvaRifa"></p>
+    <form id="mvaFormulario">
+      <label>Nombre del comprador<input id="mvaNombre" autocomplete="off" required></label>
+      <label>Números base<input id="mvaNumeros" required placeholder="Ej. 07, 12" aria-describedby="mvaAyudaNumeros"></label>
+      <p class="mva-help" id="mvaAyudaNumeros">Separa los números con una coma.</p>
+      <div class="mva-columns">
+        <label>Moneda<select id="mvaMoneda" required></select></label>
+        <label>Quién recibirá el pago<select id="mvaReceptor" required>
+          <option value="">Elige el receptor</option><option value="vendedor">Vendedor</option><option value="organizador">Organizador</option>
+        </select></label>
+      </div>
+      <button class="mva-primary" type="submit">Preparar folio</button>
+    </form>
+    <section id="mvaResumen" hidden><h3 id="mvaEstado" tabindex="-1"></h3>
+      <dl class="mva-lines" id="mvaDatos"></dl>
+      <button id="mvaPasar" class="mva-primary" type="button">Pasar al comprador</button>
+      <button id="mvaNueva" class="mva-link" type="button">Preparar otro folio</button>
+    </section>
+    <p id="mvaAviso" role="status" class="mva-status"></p>
+    <button id="mvaReintentar" type="button" class="mva-link" hidden>Volver a consultar</button>
+  </div>
+  <div id="mvaInvitado" hidden></div>
+</dialog>
 
 </body>
 </html>
