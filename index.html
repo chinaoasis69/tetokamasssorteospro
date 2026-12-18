@@ -13,6 +13,21 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
+#tarifaVentaAsistidaAdmin .tarifas-vendedores {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem;
+  margin:1rem 0;
+}
+#tarifaVentaAsistidaAdmin .tarifas-vendedores:empty { display:none; }
+#tarifaVentaAsistidaAdmin .tarifas-vendedores div {
+  border:1px solid #525252; padding:.7rem .45rem; border-radius:8px;
+}
+#tarifaVentaAsistidaAdmin dt { font-size:.9rem; color:#ddd; }
+#tarifaVentaAsistidaAdmin dd { margin:.35rem 0 0; font-weight:700; }
+#tarifaVentaAsistidaAdmin dd small { display:block; font-weight:400; color:#ddd; margin-top:.2rem; }
+@media (min-width:700px) {
+  #tarifaVentaAsistidaAdmin .tarifas-vendedores { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+
 *{box-sizing:border-box}
 body{
   margin:0;
@@ -112465,12 +112480,14 @@ async function (
 async function cargarTarifaVentaAsistidaAdmin(tarjeta) {
     const estado = tarjeta.querySelector('[role="status"]');
     const boton = tarjeta.querySelector("button");
+    const lista = tarjeta.querySelector("dl");
+    lista.replaceChildren();
     boton.disabled = true;
     boton.hidden = true;
     boton.onclick = null;
-    estado.textContent = "Consultando tarifa…";
+    estado.textContent = "Consultando tarifas…";
 
-    function permitirConsulta(mensaje) {
+    function reconsultar(mensaje) {
         estado.textContent = mensaje;
         boton.textContent = "Volver a consultar";
         boton.onclick = () => cargarTarifaVentaAsistidaAdmin(tarjeta);
@@ -112481,65 +112498,82 @@ async function cargarTarifaVentaAsistidaAdmin(tarjeta) {
     try {
         const { data, error } = await supabaseClient.rpc("consultar_tarifa_venta_asistida_super_admin_segura");
         if (error?.code === "PGRST202") {
-            permitirConsulta("La consulta de tarifa aún no está disponible. Comprueba la instalación del bloque VENTA-ASISTIDA-13 en Supabase.");
+            reconsultar("Instala el bloque VENTA-ASISTIDA-14 en Supabase para consultar las tarifas.");
             return;
         }
         if (error?.code === "42501") {
-            permitirConsulta("Para consultar la tarifa, entra con tu cuenta de Súper Admin.");
+            reconsultar("Para consultar las tarifas, entra con tu cuenta de Súper Admin.");
             return;
         }
-        if (error) throw error;
-        if (data?.codigo === "PAQUETE_NO_ENCONTRADO") {
-            permitirConsulta("El catálogo no contiene el paquete mensual de una plaza de vendedor con la configuración esperada.");
-            return;
-        }
-        if (data?.codigo === "PAQUETE_DUPLICADO") {
-            permitirConsulta("El catálogo contiene más de una coincidencia para este paquete.");
-            return;
-        }
-        const paquete = data?.paquete;
-        const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-        if (data?.ok !== true || !uuid.test(paquete?.paquete_id) ||
-            !Number.isInteger(paquete.version) || paquete.version < 1 ||
-            !Object.prototype.hasOwnProperty.call(paquete, "precio_usd")) {
-            throw new Error("RESPUESTA_DE_TARIFA_INVALIDA");
-        }
-        if (paquete.precio_usd !== null) {
-            const precio = Number(paquete.precio_usd);
-            if (!Number.isFinite(precio) || precio <= 0) throw new Error("PRECIO_INVALIDO");
-            estado.textContent = "Tarifa registrada: " + precio.toFixed(2) + " USD al mes por una plaza de vendedor.";
-            return;
-        }
+        if (error || data?.ok !== true) throw new Error("CATALOGO_NO_DISPONIBLE");
 
-        estado.textContent = "Tarifa inicial pendiente para una plaza de vendedor.";
-        boton.textContent = "Registrar tarifa de 19.99 USD al mes";
+        // Mientras el proyecto tiene el bloque 13, la plaza individual conserva su consulta y guardado.
+        const anterior = !Array.isArray(data.paquetes) && data.paquete;
+        const paquetes = anterior
+            ? [{ ...data.paquete, codigo: "venta_asistida_1", tarifa_inicial_usd: 19.99 }]
+            : data.paquetes;
+        const titulos = {
+            venta_asistida_1: "1 vendedor",
+            venta_asistida_3: "3 vendedores",
+            venta_asistida_10: "10 vendedores",
+            venta_asistida_extra_1: "1 vendedor adicional"
+        };
+        if (!Array.isArray(paquetes) || paquetes.length !== (anterior ? 1 : 4) ||
+            new Set(paquetes.map(p => p.codigo)).size !== paquetes.length) throw new Error("PAQUETES_INVALIDOS");
+
+        const filas = document.createDocumentFragment();
+        const pendientes = paquetes.filter(p => p.precio_usd === null).length;
+        for (const p of paquetes) {
+            const pendiente = p.precio_usd === null;
+            const importe = Number(pendiente ? p.tarifa_inicial_usd : p.precio_usd);
+            if (!Object.prototype.hasOwnProperty.call(titulos, p.codigo) ||
+                !Number.isFinite(importe) || importe <= 0 || !p.paquete_id ||
+                !Number.isInteger(p.version) || p.version < 1) throw new Error("PAQUETE_INVALIDO");
+
+            const celda = document.createElement("div");
+            const titulo = document.createElement("dt");
+            titulo.textContent = titulos[p.codigo];
+            const precio = document.createElement("dd");
+            precio.textContent = importe.toFixed(2) + " USD/mes";
+            if (pendientes) {
+                const detalle = document.createElement("small");
+                detalle.textContent = pendiente ? "Pendiente de registro" : "Registrada";
+                precio.append(detalle);
+            }
+            celda.append(titulo, precio);
+            filas.append(celda);
+        }
+        lista.replaceChildren(filas);
+        if (anterior) {
+            estado.textContent = "Instala el bloque VENTA-ASISTIDA-14 para ver las cuatro tarifas.";
+        } else {
+            estado.textContent = pendientes ? "" : "Las cuatro tarifas están registradas.";
+        }
+        if (!pendientes) return;
+
+        boton.textContent = anterior ? "Registrar tarifa de 19.99 USD al mes" : "Registrar tarifas pendientes";
         boton.hidden = false;
         boton.disabled = false;
         boton.onclick = async () => {
             if (boton.disabled) return;
             boton.disabled = true;
-            estado.textContent = "Guardando tarifa…";
+            estado.textContent = "Registrando tarifas…";
             try {
-                const { data: registro, error: fallo } = await supabaseClient.rpc(
-                    "guardar_precio_paquete_complemento_super_admin_segura", {
-                        p_paquete_id: paquete.paquete_id,
-                        p_precio_usd: 19.99,
-                        p_version_esperada: paquete.version,
-                        p_motivo: "Tarifa inicial de MASS VENTA ASISTIDA PRO por una plaza mensual de vendedor."
-                    }
-                );
-                if (fallo || registro?.ok !== true || registro.paquete_id !== paquete.paquete_id ||
-                    Number(registro.precio_usd_nuevo) !== 19.99 || !uuid.test(registro.auditoria_id)) {
-                    throw new Error("GUARDADO_SIN_CONFIRMAR");
-                }
+                const respuesta = anterior
+                    ? await supabaseClient.rpc("guardar_precio_paquete_complemento_super_admin_segura", {
+                        p_paquete_id: anterior.paquete_id, p_version_esperada: anterior.version,
+                        p_precio_usd: 19.99, p_motivo: "Tarifa inicial de una plaza mensual de vendedor."
+                    })
+                    : await supabaseClient.rpc("registrar_tarifas_iniciales_venta_asistida_super_admin_segura");
+                if (respuesta.error || respuesta.data?.ok !== true) throw new Error("REGISTRO_SIN_CONFIRMAR");
             } catch {
-                permitirConsulta("No se pudo confirmar el guardado. Consulta el precio registrado.");
+                reconsultar("No se pudo confirmar el guardado. Vuelve a consultar las tarifas.");
                 return;
             }
             await cargarTarifaVentaAsistidaAdmin(tarjeta);
         };
     } catch {
-        permitirConsulta("No se pudo leer el catálogo con esta sesión de Súper Admin.");
+        reconsultar("No se pudo consultar el catálogo mensual de vendedores.");
     }
 }
 
@@ -112634,6 +112668,7 @@ const pagosPendientesBilling = (suscripcionesBilling || [])
 
 <div class="card" id="tarifaVentaAsistidaAdmin">
     <h3>MASS VENTA ASISTIDA PRO</h3>
+    <dl class="tarifas-vendedores"></dl>
     <p role="status"></p>
     <button type="button" hidden disabled></button>
 </div>
