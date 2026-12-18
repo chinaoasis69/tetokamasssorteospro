@@ -3086,12 +3086,12 @@ Cargando historial...
           <p>La ampliación continúa la misma dinámica y conserva su capacidad de números. Para iniciar una rifa distinta necesitas un plan que la cubra.</p>
         </details>
         <details>
-          <summary>¿Qué ofrecen MI EQUIPO MASS y PUNTOS MASS PRO?</summary>
-          <p><strong>MI EQUIPO MASS</strong> amplía las plazas de colaboradores. El propietario no ocupa plaza. <strong>PUNTOS MASS PRO</strong> amplía la cantidad de relaciones que puedes tener con Puntos MASS.</p>
+          <summary>¿Qué complementos puedo agregar?</summary>
+          <p><strong>MI EQUIPO MASS</strong> amplía las plazas de colaboradores. El propietario no ocupa plaza. <strong>PUNTOS MASS PRO</strong> amplía la cantidad de relaciones que puedes tener con Puntos MASS. <strong>MASS VENTA ASISTIDA PRO</strong> te permite designar vendedores y confirmar el dinero recibido.</p>
         </details>
         <details>
           <summary>¿Ya puedo contratar un complemento si aparece su precio?</summary>
-          <p>Abre <strong>Complementos MASS · Paquetes y precios</strong> y elige un paquete para consultar su capacidad, vigencia y precio base. Mientras el botón diga <strong>Contratación próximamente</strong>, el paquete está disponible para consulta.</p>
+          <p>Abre <strong>Complementos MASS · Paquetes y precios</strong> y elige un paquete para consultar su capacidad, vigencia y precio base. Los paquetes con una oferta habilitada muestran <strong>Consultar oferta y condiciones</strong>. El checkout confirma el total en la moneda elegida.</p>
         </details>
       </section>
     </div>
@@ -3119,7 +3119,7 @@ Cargando historial...
 <button type="button" id="btnGuiaOrganizadorMass" onclick="mostrarGuiaOrganizadorMass()">Preguntas frecuentes</button>
 <button type="button" id="btnTokayoOrganizadorMass" data-tokayo="organizador" aria-haspopup="dialog" aria-controls="tokayoMass">Pregúntale a TOKAYO</button>
 
-<!-- BJ-123-C: lectura contractual previa; sin checkout ni pagos -->
+<button type="button" id="btnPlanesOrganizadorPanel" onclick="mostrarPlanesOrganizadorPublicos(true)">📦 Planes y precios</button>
 <button type="button" id="btnPreviaComplementosBJ123" onclick="mostrarCatalogoInformativoComplementosC06()">📦 Complementos MASS · Paquetes y precios</button>
 
 <button type="button" id="btnAmpliacionesPlanesR3" onclick="mostrarAmpliacionesPlanesR3()" style="display:none;">📅 Mis planes · Ampliar vigencia</button>
@@ -66264,6 +66264,25 @@ async function massR3EsperarConsultaPublica(promise) {
   try {return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('TIMEOUT')),15000);})]);}
   finally {clearTimeout(timer);}
 }
+// Referencia mexicana de catálogo. El checkout conserva la cotización fiscal del servidor.
+function massReferenciaIvaMexico(usd, mxn) {
+    const partes = [];
+    for (const [base, moneda] of [[usd, "USD"], [mxn, "MXN"]]) {
+        const valor = Number(base);
+        if (!Number.isFinite(valor) || valor <= 0 || valor > 9999999999.99) continue;
+        const centavos = Math.round(valor * 100);
+        const iva = Math.floor((centavos * 16 + 50) / 100);
+        const formato = n => (n / 100).toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        partes.push(moneda + " · Base " + formato(centavos) + " + IVA 16 % " + formato(iva) + " = " + formato(centavos + iva));
+    }
+    return partes.join(" | ");
+}
+function massHtmlReferenciaIvaMexico(usd, mxn, titulo = "México · Precio con IVA del 16 %") {
+    const texto = massReferenciaIvaMexico(usd, mxn);
+    return texto ? '<details style="margin:.65em 0"><summary>' + massEscaparHTML(titulo) +
+        '</summary><p>' + massEscaparHTML(texto) + '</p><p>Estimación para México. El checkout confirma el total según tu domicilio.</p></details>' : '';
+}
+
 function massR3TextoPrecioPublico(tarifa) {
   const precioUsd=Number(tarifa.precio_usd).toFixed(2)+' USD';
   return tarifa.fx_disponible===true
@@ -66347,14 +66366,29 @@ function massR3CrearHtmlVigenciasPublicas(plan) {
   </select>
   <div id="massR3DetallePublico_${massEscaparHTML(planId)}" role="status" aria-live="polite"
     style="margin-top:9px;color:#ddd;font-size:13px;line-height:1.5;">${massEscaparHTML(detalle)}</div>
+  <div id="massR3Mexico_${massEscaparHTML(planId)}">${elegida ? massHtmlReferenciaIvaMexico(elegida.precio_usd,elegida.fx_disponible ? elegida.precio_mxn_estimado : null) : ""}</div>
   <div style="margin-top:8px;color:#aaa;font-size:12px;line-height:1.4;">Precios base actuales del periodo elegido, sin impuestos. Al contratar podrás elegir pagar en MXN o USD. El precio en MXN se actualiza con el tipo de cambio hasta confirmar la contratación. Antes de depositar verás el total con los impuestos aplicables y los datos de pago de la moneda elegida.</div>
   <p style="margin:12px 0 0;color:#ddd;font-size:13px;line-height:1.5;">${ampliacion?massEscaparHTML('Ampliación de 1 mes: '+massR3TextoPrecioPublico(ampliacion)+'.'):'Precio de ampliación: no disponible para consulta.'} La ampliación se contrata por separado para continuar la misma dinámica.</p>
+  ${ampliacion ? massHtmlReferenciaIvaMexico(ampliacion.precio_usd,ampliacion.fx_disponible ? ampliacion.precio_mxn_estimado : null,"México · Ampliación con IVA del 16 %") : ""}
 </div>`;
+}
+async function massResolverOrganizadorDelCatalogo(origen) {
+    if (!origen) return prepararOrganizadorParaCompraPlan();
+    const sesion = await supabaseClient.auth.getUser();
+    const actual = localStorage.getItem("admin_organizador_id") || localStorage.getItem("organizador_id");
+    if (!origen.isConnected || origen.closest("#panelAdmin")?.style.display === "none" ||
+        !actual || origen.dataset.catalogoOrganizador !== actual || sesion.error ||
+        !sesion.data?.user?.id || sesion.data.user.id !== origen.dataset.actor) {
+        alert("La sesión o el organizador cambió. Vuelve a abrir los planes.");
+        return { cancelado: true };
+    }
+    // La RPC de contratación vuelve a autorizar al actor para este organizador.
+    return { ok: true, organizador_id: actual };
 }
 function massR3HtmlAvisoCompra(plan) {
   const id=String(plan.id||'');
   if(!/^[0-9a-f-]{36}$/i.test(id))return '';
-  return `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">${['MXN','USD'].map(moneda=>`<button type="button" onclick="massAbrirCompraInicialINI04('${id}','${moneda}')">Contratar en ${moneda}</button>`).join('')}</div><p style="color:#aaa;font-size:13px">Consulta el total con impuestos antes de confirmar. La contratación requiere una tarifa y configuración fiscal habilitadas.</p>`;
+  return `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">${['MXN','USD'].map(moneda=>`<button type="button" onclick="massAbrirCompraInicialINI04('${id}','${moneda}',this.closest('[data-catalogo-organizador]'))">Contratar en ${moneda}</button>`).join('')}</div><p style="color:#aaa;font-size:13px">Consulta el total con impuestos antes de confirmar. La contratación requiere una tarifa y configuración fiscal habilitadas.</p>`;
 }
 
 window.massR3GuardarSeleccionVigenciaPublica = function massR3GuardarSeleccionVigenciaPublica(select) {
@@ -66372,18 +66406,37 @@ window.massR3GuardarSeleccionVigenciaPublica = function massR3GuardarSeleccionVi
   } catch { /* Consultar el precio no depende de guardar la selección. */ }
   const detalle=document.getElementById("massR3DetallePublico_"+planId);
   if(detalle)detalle.textContent=`${meses} meses · ${massR3TextoPrecioPublico(tarifa)}`;
+  const mexico=document.getElementById("massR3Mexico_"+planId);
+  if(mexico)mexico.innerHTML=massHtmlReferenciaIvaMexico(tarifa.precio_usd,tarifa.fx_disponible ? tarifa.precio_mxn_estimado : null);
   return true;
 };
 
 window.mostrarPlanesOrganizadorPublicos =
-async function () {
-
-    const box =
-        document.getElementById(
-            "planesOrganizadorPublicosBox"
-        );
-
-
+async function (desdeOrganizador = false) {
+    let box = document.getElementById("planesOrganizadorPublicosBox");
+    if (desdeOrganizador) {
+        const panel = document.getElementById("panelAdmin");
+        const raiz = document.getElementById("adminContenido");
+        if (!raiz || !panel || panel.hidden || panel.style.display === "none") return;
+        if (box) { box.replaceChildren(); box.style.display = "none"; }
+        box = document.createElement("section");
+        box.id = "planesOrganizadorPanelBox";
+        box.dataset.catalogoOrganizador = localStorage.getItem("admin_organizador_id") || localStorage.getItem("organizador_id") || "";
+        raiz.replaceChildren(box);
+        try {
+            const sesion = await massR3EsperarConsultaPublica(supabaseClient.auth.getUser());
+            if (!box.isConnected) return;
+            if (sesion.error || !sesion.data?.user?.id || !box.dataset.catalogoOrganizador) throw new Error();
+            box.dataset.actor = sesion.data.user.id;
+        } catch {
+            box.textContent = "Selecciona tu organizador e inicia sesión para abrir los planes.";
+            return;
+        }
+    } else {
+        document.getElementById("planesOrganizadorPanelBox")?.remove();
+    }
+    const cerrar = desdeOrganizador ? "mostrarDashboardOrganizador()" : "cerrarPlanesOrganizadorPublicos()";
+    const recargar = desdeOrganizador ? "mostrarPlanesOrganizadorPublicos(true)" : "mostrarPlanesOrganizadorPublicos()";
     if (!box) {
         return;
     }
@@ -66405,7 +66458,7 @@ async function () {
             "
         >
             ⏳ Cargando planes...
-            <div><button type="button" onclick="cerrarPlanesOrganizadorPublicos()">✕ Cerrar</button></div>
+            <div><button type="button" onclick="${cerrar}">✕ Cerrar</button></div>
         </div>
     `;
 
@@ -66424,7 +66477,7 @@ async function () {
     ];
 
 
-    vistasOcultar.forEach(
+    if (!desdeOrganizador) vistasOcultar.forEach(
         id => {
 
             const elemento =
@@ -66466,8 +66519,8 @@ async function () {
                 ❌ No fue posible cargar
                 los planes en este momento.
                 <div style="margin-top:12px;">
-                    <button type="button" onclick="mostrarPlanesOrganizadorPublicos()">Reintentar</button>
-                    <button type="button" onclick="cerrarPlanesOrganizadorPublicos()">✕ Cerrar</button>
+                    <button type="button" onclick="${recargar}">Reintentar</button>
+                    <button type="button" onclick="${cerrar}">✕ Cerrar</button>
                 </div>
             </div>
         `;
@@ -66664,7 +66717,7 @@ async function () {
                         </div>
 
 
-                        ${mensual ? "" : massR3CrearHtmlVigenciasPublicas(plan)}
+                        ${mensual ? massHtmlReferenciaIvaMexico(plan.precio_usd,plan.precio_mxn) : massR3CrearHtmlVigenciasPublicas(plan)}
 
                         <div
                             style="
@@ -66719,7 +66772,7 @@ async function () {
                                                 ""
                                             )
                                         )},
-                                        "MXN"
+                                        "MXN", this.closest("[data-catalogo-organizador]")
                                     )
                                 '
                                 style="
@@ -66743,7 +66796,7 @@ async function () {
                                                 ""
                                             )
                                         )},
-                                        "USD"
+                                        "USD", this.closest("[data-catalogo-organizador]")
                                     )
                                 '
                                 style="
@@ -66786,9 +66839,7 @@ async function () {
 
                 <button
                     type="button"
-                    onclick="
-                        cerrarPlanesOrganizadorPublicos()
-                    "
+                    onclick="${cerrar}"
                     style="
                         width:auto;
                         padding:8px 14px;
@@ -66853,7 +66904,7 @@ async function () {
                     Los planes se diferencian por la capacidad,
                     el número de dinámicas simultáneas
                     y la modalidad de cobro.
-                    Los complementos MI EQUIPO MASS y PUNTOS MASS PRO
+                    Los complementos MI EQUIPO MASS, PUNTOS MASS PRO y MASS VENTA ASISTIDA PRO
                     se contratan por separado.
                 </div>
 
@@ -66874,7 +66925,7 @@ async function () {
                 <p>Al vencer el periodo puedes seguir administrando las dinámicas ya publicadas. Para crear nuevas dinámicas con el mismo plan Multi, necesitas renovar su vigencia mensual.</p>
                 <p>Puedes elegir pagar en MXN o USD. El precio en MXN se actualiza con el tipo de cambio hasta confirmar la contratación. Antes de depositar verás el precio base, los impuestos aplicables y el total en la moneda elegida.</p>
             </details>
-            <button type="button" onclick="mostrarPlanesOrganizadorPublicos()">Actualizar precios</button>
+            <button type="button" onclick="${recargar}">Actualizar precios</button>
 
             <div
                 style="
@@ -67298,7 +67349,8 @@ async function () {
 window.adquirirPlanOrganizadorPublico =
 async function (
     planCodigo,
-    moneda
+    moneda,
+    origen = null
 ) {
 
     const codigoLimpio =
@@ -67416,7 +67468,7 @@ async function (
     */
 
     const preparacionOrganizador =
-        await prepararOrganizadorParaCompraPlan();
+        await massResolverOrganizadorDelCatalogo(origen);
 
 
     if (
@@ -121286,7 +121338,7 @@ async function mostrarRevisionInternaContratoComplementosBJ122() {
 
 <!-- BJ-123-C: vista informativa, solo lectura; nunca autoriza pagos -->
 <script>
-async function mostrarPreviaComplementosBJ123() {
+async function mostrarPreviaComplementosBJ123(seleccion = null) {
     const raiz = document.getElementById("adminContenido");
     if (!raiz || document.getElementById("panelAdmin")?.style.display === "none") return;
 
@@ -121296,7 +121348,7 @@ async function mostrarPreviaComplementosBJ123() {
     const titulo = document.createElement("h3");
     titulo.textContent = "📄 Complementos MASS · Cotización y condiciones";
     const aviso = document.createElement("p");
-    aviso.textContent = "Consulta las condiciones y el total con impuestos de los paquetes habilitados. La confirmación requiere una cotización vigente y el contrato oficial. Los pagos siguen deshabilitados.";
+    aviso.textContent = "Consulta las condiciones y el total con impuestos de los paquetes habilitados. Para confirmar una contratación, revisa la cotización vigente y el contrato oficial.";
     const etiqueta = document.createElement("label");
     etiqueta.textContent = "Identificador de adquisición (UUID)";
     etiqueta.style.cssText = "display:block;margin:12px 0 6px;font-weight:bold";
@@ -121314,7 +121366,7 @@ async function mostrarPreviaComplementosBJ123() {
     consultar.style.marginTop = "12px";
     const volver = document.createElement("button");
     volver.type = "button";
-    volver.textContent = "← Volver al Dashboard";
+    volver.textContent = seleccion ? "← Volver a los complementos" : "← Volver al Dashboard";
     volver.style.marginLeft = "8px";
     const estado = document.createElement("p");
     estado.setAttribute("role", "status");
@@ -121386,7 +121438,7 @@ async function mostrarPreviaComplementosBJ123() {
     qaAccesoEstado.setAttribute("role", "status");
     qaAccesoEstado.style.cssText = "font-size:13px;line-height:1.5";
     qaAccesoEstado.textContent = "Comprobando acceso al catálogo de prueba...";
-    bloqueCatalogo.append(qaAccesoEstado, qaPanel);
+    if (!seleccion) bloqueCatalogo.append(qaAccesoEstado, qaPanel);
 
     let qaOcupado = false;
     qaBoton.addEventListener("click", async () => {
@@ -121537,11 +121589,13 @@ async function mostrarPreviaComplementosBJ123() {
     misContrataciones.type = "button";
     misContrataciones.textContent = "Mis contrataciones · Ver pagos y activación";
     misContrataciones.addEventListener("click", () => mostrarSeguimientoComplementosC04D());
-    vista.append(titulo, aviso, misContrataciones, bloqueCatalogo, bloqueTecnico, volver, estado, detalle);
+    vista.append(titulo, aviso, misContrataciones, bloqueCatalogo);
+    if (!seleccion) vista.append(bloqueTecnico);
+    vista.append(volver, estado, detalle);
     raiz.replaceChildren(vista);
 
-    // Verificación visual de acceso; la RPC valida Súper Admin de nuevo.
-    (async () => {
+    // El área de QA solo corresponde a la vista administrativa general.
+    if (!seleccion) (async () => {
         try {
             const sesionQA = await supabaseClient.auth.getUser();
             if (!vista.isConnected) return;
@@ -121587,6 +121641,7 @@ async function mostrarPreviaComplementosBJ123() {
                 return;
             }
             if (!vista.isConnected) return;
+            if (seleccion && (seleccion.organizadorId !== organizadorId || seleccion.actor !== sesion.data.user.id)) { catalogoEstado.textContent = "La sesión cambió. Vuelve al catálogo de tu organizador."; return; }
             const fuenteDomicilio = massCrearFuenteDomicilioFiscalP06C(organizadorId, sesion.data.user.id);
             massMontarCotizacionFiscalP06B({host:domicilioHost, organizadorId,
                 actorEsperado:sesion.data.user.id, cargarDomicilio:fuenteDomicilio, soloDomicilio:true});
@@ -121601,11 +121656,22 @@ async function mostrarPreviaComplementosBJ123() {
                 catalogoEstado.textContent = "🔒 Catálogo no disponible. No se permiten pagos.";
                 return;
             }
-            if (!data.paquetes.length) {
+            if (seleccion) {
+                const actual = await supabaseClient.auth.getUser();
+                const actualOrg = localStorage.getItem("admin_organizador_id") || localStorage.getItem("organizador_id");
+                if (!vista.isConnected) return;
+                if (actual.error || actual.data?.user?.id !== seleccion.actor || actualOrg !== seleccion.organizadorId) {
+                    catalogoEstado.textContent = "La sesión cambió. Vuelve al catálogo de tu organizador.";
+                    return;
+                }
+            }
+            const opciones = seleccion ? data.paquetes.filter(p => p.paquete_id === seleccion.id && Number(p.paquete_version) === seleccion.version) : data.paquetes;
+            if (seleccion && !opciones.length) { catalogoEstado.textContent = "La oferta cambió. Vuelve al catálogo para consultar su disponibilidad."; return; }
+            if (!opciones.length) {
                 catalogoEstado.textContent = "ℹ️ No hay paquetes habilitados para contratación actualmente.";
                 return;
             }
-            for (const paquete of data.paquetes) {
+            for (const paquete of opciones) {
                 const tarjeta = document.createElement("div");
                 tarjeta.className = "card";
                 tarjeta.style.cssText = "padding:14px;text-align:left";
@@ -121622,7 +121688,7 @@ async function mostrarPreviaComplementosBJ123() {
                 precio.textContent = "Precio de referencia: " +
                     String(paquete.precio_usd ?? "—") + " USD";
                 const pendiente = document.createElement("p");
-                pendiente.textContent = "La contratación requiere contrato oficial, cotización fiscal vigente y tu confirmación expresa. Los pagos siguen deshabilitados.";
+                pendiente.textContent = "Revisa el contrato oficial y la cotización fiscal vigente antes de confirmar.";
                 // BJ-123-E: oferta y contrato antes de crear una adquisición.
                 const moneda = document.createElement("select");
                 moneda.setAttribute("aria-label", "Moneda de previsualización");
@@ -121635,7 +121701,7 @@ async function mostrarPreviaComplementosBJ123() {
                 if(massEsPaqueteExtraC04H(paquete)) {
                     capacidad.textContent = "Capacidad adicional: " + String(paquete.capacidad ?? "—") + " · Vence junto con la base · Sin renovación automática";
                     precio.textContent = "Precio mensual de referencia del EXTRA: " + String(paquete.precio_usd ?? "—") + " USD";
-                    pendiente.textContent = "El importe se calcula según el tiempo que reste de tu base. La contratación del EXTRA todavía no está habilitada.";
+                    pendiente.textContent = "El importe depende del tiempo que reste de tu paquete base.";
                     tarjeta.append(nombre,descripcion,capacidad,precio,pendiente,moneda);
                     catalogoLista.append(tarjeta);
                     massMontarExtraC04H({host:tarjeta,paquete,moneda,organizadorId,actorEsperado:sesion.data.user.id});
@@ -121873,7 +121939,7 @@ async function mostrarPreviaComplementosBJ123() {
             if (consultar.isConnected) consultar.disabled = false;
         }
     });
-    volver.addEventListener("click", () => mostrarDashboardOrganizador());
+    volver.addEventListener("click", () => seleccion ? mostrarCatalogoInformativoComplementosC06() : mostrarDashboardOrganizador());
 }
 </script>
 
@@ -125417,8 +125483,8 @@ async function mostrarCatalogoInformativoComplementosC06() {
     const view=el('section');view.className='card';view.dataset.catalogoC06='true';
     view.style.cssText='max-width:860px;margin:12px auto;padding:18px;text-align:left;box-sizing:border-box;overflow-wrap:anywhere;line-height:1.5';
     const heading=el('h3','Complementos MASS · Paquetes y precios');
-    const intro=el('p','Conoce las opciones para ampliar tu equipo y tus relaciones con Puntos MASS. Abre cada complemento para comparar sus paquetes.');
-    const notice=el('p','Contratación próximamente. Precios base sin impuestos; el total con los impuestos aplicables se mostrará antes de contratar. Esta pantalla no solicita pagos.');
+    const intro=el('p','Compara paquetes de colaboradores, Puntos MASS y vendedores designados.');
+    const notice=el('p','Precios base en USD y su equivalente en MXN cuando esté disponible. Antes de contratar, revisa la cotización para tu domicilio y moneda.');
     notice.style.cssText='padding:12px;border:1px solid #b69a51;border-radius:10px;color:#ffe19a';
     const reload=button('Actualizar precios'),back=button('← Volver al Dashboard'),history=button('Mis contrataciones');
     const nav=el('div');nav.style.cssText='display:flex;gap:10px;flex-wrap:wrap';nav.append(reload,history,back);
@@ -125465,23 +125531,28 @@ async function mostrarCatalogoInformativoComplementosC06() {
     const limit=async promise=>{let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('TIMEOUT')),15000);})]);}finally{clearTimeout(timer);}};
     async function identity(){if(!alive()){stop();return false;}const r=await limit(client.auth.getUser());if(!alive()||r.error||!uuid(r.data?.user?.id)||(actor&&actor!==r.data.user.id)){stop();return false;}actor=r.data.user.id;return true;}
     const money=n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=9999999999.99&&Math.abs(n*100-Math.round(n*100))<.001;
-    const validPackage=p=>p&&['mi_equipo_mass','puntos_mass_pro'].includes(p.producto_codigo)&&
+    const productos = {
+        mi_equipo_mass: ['plaza_colaborador','plaza de colaborador','plazas de colaboradores','Amplía el equipo del organizador. Solo los colaboradores ocupan plazas.'],
+        puntos_mass_pro: ['relacion_punto_organizador','relación Punto–organizador','relaciones Punto–organizador','Amplía la cantidad de relaciones entre Puntos MASS y tu organizador.'],
+        venta_asistida_pro: ['plaza_vendedor','plaza de vendedor','plazas de vendedores','Designa vendedores para la rifa y confirma cuánto dinero te entregó cada uno.']
+    };
+    const validPackage=p=>p&&Object.prototype.hasOwnProperty.call(productos,p.producto_codigo)&&
         uuid(p.paquete_id)&&typeof p.paquete_codigo==='string'&&p.paquete_codigo.length>0&&
         typeof p.producto_nombre==='string'&&p.producto_nombre.trim().length>0&&
         typeof p.paquete_nombre==='string'&&p.paquete_nombre.trim().length>0&&
         Number.isInteger(p.paquete_version)&&p.paquete_version>=1&&['base','adicional'].includes(p.tipo_paquete)&&
-        p.unidad_comercial===(p.producto_codigo==='mi_equipo_mass'?'plaza_colaborador':'relacion_punto_organizador')&&
+        p.unidad_comercial===productos[p.producto_codigo][0]&&
         Number.isSafeInteger(p.capacidad)&&p.capacidad>0&&p.duracion_meses===1&&money(p.precio_usd)&&
         p.renovacion_automatica===false&&p.contratacion_habilitada===false&&
         (p.fx_disponible===true?(money(p.precio_mxn)&&p.precio_mxn%10===0):(p.fx_disponible===false&&p.precio_mxn===null));
-    function render(packages){
+    function render(packages, ofertasVerificadas){
         const groups=new Map();
         for(const p of packages){
             let group=groups.get(p.producto_codigo);
             if(!group){
                 const box=el('details');box.dataset.productoC06=p.producto_codigo;box.style.cssText='border:2px solid #39ff14;border-radius:12px;padding:4px 12px;min-width:0';
                 const summary=el('summary',p.producto_nombre);summary.style.cssText='cursor:pointer;padding:12px 2px;font-weight:700';
-                const benefit=el('p',p.producto_codigo==='mi_equipo_mass'?'Amplía las plazas de colaboradores de tu organizador. El propietario no consume plaza.':'Amplía la capacidad de relaciones entre Puntos MASS y tu organizador; la capacidad se cuenta por relación, no por operador.');
+                const benefit=el('p',productos[p.producto_codigo][3]);
                 group=el('div');group.style.cssText='display:grid;gap:10px;padding-bottom:12px';box.append(summary,benefit,group);list.append(box);groups.set(p.producto_codigo,group);
             }
             const extra=p.tipo_paquete==='adicional';
@@ -125490,15 +125561,29 @@ async function mostrarCatalogoInformativoComplementosC06() {
             summary.style.cssText='cursor:pointer;padding:12px 2px;font-weight:600';
             const detail=el('div');detail.style.cssText='padding:0 4px 12px';
             if(typeof p.paquete_descripcion==='string'&&p.paquete_descripcion.trim())detail.append(el('p',p.paquete_descripcion));
-            const unit=p.producto_codigo==='mi_equipo_mass'
-                ? (p.capacidad===1?'plaza de colaborador':'plazas de colaboradores')
-                : (p.capacidad===1?'relación Punto–organizador':'relaciones Punto–organizador');
+            const unit=productos[p.producto_codigo][p.capacidad===1?1:2];
             detail.append(el('p',(extra?'Capacidad adicional: ':'Incluye: ')+p.capacidad+' '+unit+'.'));
             detail.append(el('p',extra?'EXTRA: requiere una base vigente y vence junto con ella. El importe será proporcional al tiempo restante.':'Vigencia: un mes calendario. Renovación manual, sin cargos automáticos.'));
             if(extra)detail.append(el('p','Sin renovación automática.'));
             detail.append(el('p',(extra?'Precio mensual de referencia, sin impuestos: ':'Precio base mensual, sin impuestos: ')+p.precio_usd.toFixed(2)+' USD.'));
             detail.append(el('p',p.fx_disponible?'Referencia informativa: '+p.precio_mxn.toFixed(2)+' MXN'+(extra?' por mes.': ' por mes.'):'Referencia en MXN no disponible por el momento.'));
-            const disabled=button('Contratación próximamente');disabled.disabled=true;detail.append(disabled);card.append(summary,detail);group.append(card);
+            const mexico=el('details');
+            mexico.append(el('summary',extra?'México · Referencia del mes completo con IVA':'México · Precio con IVA del 16 %'),
+                el('p',massReferenciaIvaMexico(p.precio_usd,p.fx_disponible?p.precio_mxn:null)),
+                el('p',extra?'El checkout calcula el IVA sobre la parte proporcional del periodo.':'Estimación para México. El checkout confirma el total según tu domicilio.'));
+            detail.append(mexico);
+            if (ofertasVerificadas && p.oferta_disponible===true) {
+                const abrir=button('Consultar oferta y condiciones');
+                abrir.addEventListener('click',async()=>{
+                    if(!await identity() || !alive())return;
+                    stop();
+                    mostrarPreviaComplementosBJ123({id:p.paquete_id,version:p.paquete_version,organizadorId:orgId,actor});
+                });
+                detail.append(abrir);
+            } else {
+                detail.append(el('p',ofertasVerificadas?'Disponible para consulta. Contratación pendiente de habilitar.':'Disponibilidad de contratación sin confirmar.'));
+            }
+            card.append(summary,detail);group.append(card);
         }
     }
     async function load(){
@@ -125508,14 +125593,17 @@ async function mostrarCatalogoInformativoComplementosC06() {
             if(!await identity())return;
             if(!subscription)subscription=client.auth.onAuthStateChange?.((event,s)=>{if(event==='SIGNED_OUT'||s?.user?.id!==actor)stop();})?.data?.subscription;
             if(!alive())return;
-            const {data:d,error}=await limit(client.rpc('consultar_catalogo_informativo_complementos_c06_seguro',{p_organizador_id:orgId}));
+            let r=await limit(client.rpc('consultar_catalogo_organizador_complementos_v2_seguro',{p_organizador_id:orgId}));
+            const anterior=r.error?.code==='PGRST202';
+            if (anterior && alive()) r=await limit(client.rpc('consultar_catalogo_informativo_complementos_c06_seguro',{p_organizador_id:orgId}));
+            const {data:d,error}=r;
             if(!await identity())return;
             if(error||d?.ok!==true){status.textContent=d?.codigo==='ORGANIZADOR_NO_AUTORIZADO'?'Tu cuenta no tiene autorización para consultar los complementos de este organizador.':'No fue posible consultar los precios. Puedes volver a intentar.';return;}
-            if(d.codigo!=='CATALOGO_INFORMATIVO_C06'||d.actor_auth_id!==actor||d.organizador_id!==orgId||d.solo_lectura!==true||
+            if(d.codigo!==(anterior?'CATALOGO_INFORMATIVO_C06':'CATALOGO_ORGANIZADOR_V2')||(!anterior&&(typeof d.ofertas_verificadas!=='boolean'||!Array.isArray(d.paquetes)||!d.paquetes.every(p=>typeof p?.oferta_disponible==='boolean')))||d.actor_auth_id!==actor||d.organizador_id!==orgId||d.solo_lectura!==true||
                 d.contratacion_habilitada!==false||d.pago_habilitado!==false||d.derechos_activados!==false||d.precios_sin_impuestos!==true||
                 !Array.isArray(d.paquetes)||d.total_paquetes!==d.paquetes.length||!d.paquetes.every(validPackage)||
                 new Set(d.paquetes.map(p=>p.paquete_id)).size!==d.paquetes.length){status.textContent='No fue posible verificar los precios recibidos. Actualiza el catálogo.';return;}
-            render(d.paquetes);status.textContent=d.paquetes.length?d.paquetes.length+' paquetes disponibles para consulta. Contratación próximamente.':'Todavía no hay paquetes disponibles para consulta.';
+            render(d.paquetes,d.ofertas_verificadas===true);status.textContent=d.paquetes.length?d.paquetes.length+' paquetes disponibles para consulta.':'Todavía no hay paquetes disponibles para consulta.';
         }catch(_error){if(alive())status.textContent='La consulta se interrumpió. Puedes volver a intentar.';}
         finally{busy=false;reload.disabled=closed;}
     }
@@ -126241,7 +126329,7 @@ function massVentanaInicialINI04(actor,title){
  return{el,btn,host,overlay,status,run,rpc,session,limited,alive,dispose};
 }
 let MASS_INI04_ABRIENDO=false;
-async function massAbrirCompraInicialINI04(planId,moneda){
+async function massAbrirCompraInicialINI04(planId,moneda,origen=null){
  if(MASS_INI04_ABRIENDO)return;
  const select=document.getElementById('massR3VigenciaPublica_'+planId),meses=Number(select?.value);
  const tarifa=MASS_R3_PUBLICOS_TARIFAS.find(t=>t.plan_id===planId&&t.tipo_tarifa==='inicial'&&Number(t.duracion_meses)===meses);
@@ -126250,7 +126338,7 @@ async function massAbrirCompraInicialINI04(planId,moneda){
  try{
   const auth=await supabaseClient.auth.getUser(),actor=auth.data?.user?.id;
   if(auth.error||!actor){alert('Inicia sesión con tu MASS ID y vuelve a elegir Contratar en la moneda que prefieras.');if(typeof mostrarLoginUsuarioV2==='function')mostrarLoginUsuarioV2();return;}
-  const org=await prepararOrganizadorParaCompraPlan();if(org?.cancelado)return;
+  const org=await massResolverOrganizadorDelCatalogo(origen);if(org?.cancelado)return;
   if(org?.ok!==true||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(org.organizador_id||'')){alert('No fue posible preparar el espacio de Organizador para esta contratación.');return;}
   const now=await supabaseClient.auth.getUser();if(now.error||now.data?.user?.id!==actor||!select.isConnected||Number(select.value)!==meses)return;
   const v=massVentanaInicialINI04(actor,'Contratar plan por dinámica');
