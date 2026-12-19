@@ -1197,6 +1197,11 @@ button{cursor:pointer}
   #publicacionReglasGuiaMass .texto-reglas-guia-mass { white-space: pre-wrap; overflow-wrap: anywhere; }
   #publicacionReglasGuiaMass select { max-width: 100%; font: inherit; }
   #ejemploEligePorMiMass figcaption { margin-bottom: 6px; }
+  .opcion-reglas-venta-asistida {
+    display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px;
+    border: 1px solid #334155; border-radius: 9px; background: #111827; cursor: pointer;
+  }
+  .opcion-reglas-venta-asistida input { width: auto; margin: 0; flex: none; }
   #ejemploEligePorMiMass strong { color: #91ed73; }
   #ejemploEligePorMiMass ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; padding: 0; margin: 8px 0 0; list-style: none; }
   #ejemploEligePorMiMass li { margin: 0; }
@@ -22293,6 +22298,36 @@ window.actualizarPeriodoPlantillaV2 = function () {
     actualizarVistaPreviaReglasOficiales();
 };
 
+const reglaInvitado = "Cuando la venta asistida esté habilitada para esta dinámica, las personas sin cuenta MASS podrán participar a través de un vendedor designado por el organizador. Se aplican las demás condiciones de elegibilidad.";
+const reglaVentaAsistida = "El vendedor designado prepara un folio a nombre del comprador con los números y el importe. El comprador revisa su folio y acepta personalmente las Reglas Oficiales. El vendedor recibe el pago por cuenta del organizador y confirma el cobro para emitir el boleto a nombre del comprador.";
+const registroGeneral = "La persona participante deberá contar con un registro válido en la plataforma.";
+const registroDirecto = "Para comprar directamente en la plataforma, la persona participante deberá contar con una cuenta MASS.";
+const cuentaGeneral = "Se permite una sola cuenta por participante.";
+const cuentaDirecta = "Para la compra directa se permite una cuenta MASS por participante.";
+const ventaAsistidaGuardada = elegibilidadOpcionesGuardadas.includes("venta_asistida") ||
+    mecanicaOpcionesGuardadas.includes("venta_asistida");
+
+// Una misma opción aparece en ambas secciones del editor. Al cambiarla se conservan las notas del organizador.
+window.cambiarVentaAsistidaPlantilla = function (activa) {
+    const elegibilidad = document.getElementById("reglasPlantillaElegibilidad");
+    const mecanica = document.getElementById("reglasPlantillaMecanica");
+    for (const opcion of cont.querySelectorAll('input[data-reglas-venta-asistida]')) {
+        opcion.checked = activa;
+    }
+    elegibilidad.value = activa
+        ? elegibilidad.value.replace(registroGeneral, registroDirecto).replace(cuentaGeneral, cuentaDirecta)
+        : elegibilidad.value.replace(registroDirecto, registroGeneral).replace(cuentaDirecta, cuentaGeneral);
+
+    for (const [campo, clausula] of [[elegibilidad, reglaInvitado], [mecanica, reglaVentaAsistida]]) {
+        if (activa && !campo.value.includes(clausula)) {
+            campo.value += (campo.value ? "\n" : "") + clausula;
+        } else if (!activa) {
+            campo.value = campo.value.replace("\n" + clausula, "").replace(clausula, "").trimEnd();
+        }
+    }
+    actualizarVistaPreviaReglasOficiales();
+};
+
 window.actualizarMecanicaPlantillaV2 = function () {
 
     const textarea =
@@ -22318,6 +22353,8 @@ window.actualizarMecanicaPlantillaV2 = function () {
 
 
     const textos = {
+
+        venta_asistida: reglaVentaAsistida,
 
         seleccionar_numeros:
             "La participación se realiza seleccionando y adquiriendo números disponibles dentro de la dinámica.",
@@ -22724,14 +22761,14 @@ window.actualizarElegibilidadPlantillaV2 = function () {
         mayores_18:
             "Personas mayores de 18 años.",
 
-        usuario_registrado:
-            "La persona participante deberá contar con un registro válido en la plataforma.",
+        venta_asistida: reglaInvitado,
+
+        usuario_registrado: seleccionadas.includes("venta_asistida") ? registroDirecto : registroGeneral,
 
         zona_permitida:
             "La participación está disponible únicamente para personas que residan o se encuentren dentro de la zona permitida por el organizador.",
 
-        una_cuenta:
-            "Se permite una sola cuenta por participante.",
+        una_cuenta: seleccionadas.includes("venta_asistida") ? cuentaDirecta : cuentaGeneral,
 
         excluir_personal:
             "No podrán participar empleados, colaboradores directos ni familiares del organizador."
@@ -23436,6 +23473,13 @@ if (textoPersonalizado) {
                 <span>Usuario registrado en la plataforma</span>
             </label>
 
+            <label class="opcion-reglas-venta-asistida">
+                <input type="checkbox" name="reglasElegibilidadOpcion" value="venta_asistida" data-reglas-venta-asistida
+                    ${ventaAsistidaGuardada ? "checked" : ""}
+                    onchange="cambiarVentaAsistidaPlantilla(this.checked)">
+                <span>Participar sin cuenta MASS mediante Venta Asistida PRO</span>
+            </label>
+
             <label
                 style="
                     display:flex;
@@ -23997,6 +24041,13 @@ if (textoPersonalizado) {
                 <span>
                     Seleccionar y adquirir números disponibles
                 </span>
+            </label>
+
+            <label class="opcion-reglas-venta-asistida">
+                <input type="checkbox" name="reglasMecanicaOpcion" value="venta_asistida" data-reglas-venta-asistida
+                    ${ventaAsistidaGuardada ? "checked" : ""}
+                    onchange="cambiarVentaAsistidaPlantilla(this.checked)">
+                <span>Venta Asistida PRO con folio y aceptación del comprador</span>
             </label>
 
             <label
@@ -25435,7 +25486,9 @@ function generarContenidoPlantillaReglasOficiales() {
             ? `8. INFORMACIÓN ADICIONAL\n${adicional}`
             : "",
 
-        "9. ACEPTACIÓN DE LAS REGLAS\nLa participación en esta dinámica implica la aceptación de las Reglas Oficiales publicadas para la misma."
+        document.querySelector('input[name="reglasElegibilidadOpcion"][value="venta_asistida"]')?.checked
+            ? "9. ACEPTACIÓN DE LAS REGLAS\nEn la venta asistida, el comprador acepta expresamente las Reglas Oficiales de su folio antes de la emisión del boleto. En la compra directa, la participación implica la aceptación de las Reglas Oficiales publicadas para esta dinámica."
+            : "9. ACEPTACIÓN DE LAS REGLAS\nLa participación en esta dinámica implica la aceptación de las Reglas Oficiales publicadas para la misma."
 
     ];
 
