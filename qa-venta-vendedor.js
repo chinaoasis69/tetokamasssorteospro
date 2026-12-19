@@ -3,8 +3,10 @@
   const byId = id => document.getElementById(id);
   if(location.hostname!=='deploy-preview-12--tetokamasssorteospro.netlify.app')return;
   const rifaQA='6c832abe-7d3e-4ce2-a43c-c6e662b59282';
-  const enlace=new URLSearchParams(location.search).get('venta_qa')==='1';
-  const destino=()=>enlace?rifaQA:(RIFA_ID===rifaQA?rifaQA:null);
+  const consulta=new URLSearchParams(location.search);
+  const enlace=consulta.get('venta_qa')==='1';
+  const privada=enlace && consulta.get('dinamica')==='privada';
+  const destino=()=>privada?'eff376c8-4d4e-4581-9faa-1d90df365b14':(enlace?rifaQA:(RIFA_ID===rifaQA?rifaQA:null));
   const entry = byId("abrirVentaAsistida");
   const dialog = byId("ventaAsistida");
   const form = byId("mvaFormulario");
@@ -94,6 +96,7 @@
       context = info;
       entry.hidden = !(info?.puede_preparar || info?.folio_actual);
       if(ayuda)ayuda.textContent=entry.hidden?'Esta cuenta no tiene acceso a la venta de prueba. Revisa la designación y la vigencia con Olgas.':'Venta de boleto de prueba · Olgas Power Tools';
+      if(ayuda && privada && info && entry.hidden)ayuda.textContent='La venta privada está cerrada. Olgas puede revisar las reglas y la fecha de cierre en su panel.';
       if (entry.hidden && dialog.open) close();
     } catch {
       // A missing migration or transient failure must leave ordinary ticket purchases usable.
