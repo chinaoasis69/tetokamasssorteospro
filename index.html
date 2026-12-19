@@ -1203,6 +1203,7 @@ button{cursor:pointer}
 </style>
 <link rel="stylesheet" href="/tokayo.css">
 <script defer src="/tokayo.js"></script>
+<link rel="stylesheet" href="/qa-venta.css"><script defer src="/qa-venta-vendedor.js"></script>
 </head>
 
 <body>
@@ -1540,6 +1541,7 @@ Selecciona una rifa
 </button>
 
 <button type="button" class="btn-dark" aria-haspopup="dialog" aria-controls="guiaUsuarioMass" onclick="abrirGuiaUsuarioMass(RIFA_ID)">Preguntas frecuentes del usuario</button>
+<button type="button" class="btn-dark" id="abrirVentaAsistida" hidden aria-haspopup="dialog" aria-controls="ventaAsistida">Abrir venta de prueba</button>
 <button type="button" class="btn-dark" data-tokayo="participante" aria-haspopup="dialog" aria-controls="tokayoMass">Pregúntale a TOKAYO</button>
 
 <button
@@ -86117,6 +86119,7 @@ async function abrirRifa(rifaId){
         document.getElementById("cantidadAzarMass").value = "";
     }
     RIFA_ID = rifaId;
+    document.dispatchEvent(new Event("mass:cambio-rifa-venta-asistida"));
 
     ocultarBarraSocialRifa();
 
@@ -124679,6 +124682,33 @@ function massMontarPagoOrganizadorC04J({host,adquisicionId,organizadorId,actorEs
 // C04N: el recibo del EXTRA usa massMontarReciboC04N, definido en el bloque comun.
 
 </script>
+<dialog class="mva-shell" id="ventaAsistida" aria-labelledby="mvaTitulo">
+  <div class="mva-body" id="mvaVendedor">
+    <header class="mva-head"><h2 id="mvaTitulo">Venta de boleto de prueba</h2><button class="mva-link" id="mvaCerrar" type="button">Cerrar</button></header>
+    <p>Prueba de Olgas. Usa un nombre de prueba. El boleto queda fuera del sorteo y no requiere pago.</p><p class="mva-rifa" id="mvaRifa"></p>
+    <form id="mvaFormulario">
+      <label>Nombre de prueba del comprador<input maxlength="100" id="mvaNombre" autocomplete="off" required></label>
+      <label>Número del boleto de prueba<input id="mvaNumeros" required placeholder="Ej. 07" aria-describedby="mvaAyudaNumeros"></label>
+      <p class="mva-help" id="mvaAyudaNumeros">Puedes usar el número disponible sugerido.</p>
+      <div class="mva-columns">
+        <label>Moneda<select id="mvaMoneda" required></select></label>
+        <label>Quién recibirá el pago<select id="mvaReceptor" required>
+          <option value="vendedor">Vendedor · cobro simulado</option>
+        </select></label>
+      </div>
+      <button class="mva-primary" type="submit">Preparar folio</button>
+    </form>
+    <section id="mvaResumen" hidden><h3 id="mvaEstado" tabindex="-1"></h3>
+      <dl class="mva-lines" id="mvaDatos"></dl>
+      <button id="mvaPasar" class="mva-primary" type="button">Pasar al comprador</button>
+      <button id="mvaEmitirQA" class="mva-primary" type="button" hidden>Confirmar cobro simulado y emitir boleto</button>
+      <button id="mvaNueva" class="mva-link" type="button">Preparar otro folio</button>
+    </section>
+    <p id="mvaAviso" role="status" class="mva-status"></p>
+    <button id="mvaReintentar" type="button" class="mva-link" hidden>Volver a consultar</button>
+  </div>
+  <div id="mvaInvitado" hidden></div>
+</dialog>
 </body>
 </html>
 
@@ -125483,6 +125513,67 @@ function massMontarResumenContratacionC02({host, paquete, moneda, organizadorId,
 
 <script>
 // C06: catálogo informativo del organizador; una sola RPC de lectura, sin checkout.
+function massGestionarVendedorPrueba(host, piloto) {
+    const make=(tag,text)=>{const node=document.createElement(tag); if(text)node.textContent=text;return node;};
+    const button=text=>{const b=make('button',text);b.type='button';return b;};
+    const box=make('details'), actions=make('div'), notice=make('p');
+    box.append(make('summary','Administrar vendedor de prueba'),actions,notice);
+    notice.setAttribute('role','status');host.append(box);
+    const org=piloto.organizador_id;
+    let working=false,attempt=null;
+    const current=()=>box.isConnected && (localStorage.getItem('admin_organizador_id')||localStorage.getItem('organizador_id'))===org;
+    async function rpc(name,args={}) {
+        const u=await massR3EsperarConsultaPublica(supabaseClient.auth.getUser());
+        if(!current() || u.error || u.data?.user?.id!==piloto.actor)throw Error('La sesión cambió. Abre de nuevo el catálogo.');
+        const {data,error}=await massR3EsperarConsultaPublica(supabaseClient.rpc('qa_'+name,{p_organizador_id:org,...args}));
+        if(error)throw Error(error.code==='PGRST202'?'Instala VENTA-ASISTIDA-15 y vuelve a abrir esta tarjeta.':error.message);
+        return data;
+    }
+    async function run(mutation) {
+        if(working)return;working=true;actions.inert=true;notice.textContent='Consultando la plaza…';
+        try{
+            if(mutation)await mutation();
+            const [rows,saldos]=await Promise.all([rpc('listar_vendedores_venta_asistida_seguro'),rpc('resumen_entregas_venta_asistida_seguro')]);
+            if(!current())return;
+            actions.replaceChildren();notice.textContent='';
+            if(rows.length){
+                const r=rows[0];
+                actions.append(make('p','Vendedor de prueba asignado · '+r.mass_id));
+                const link=make('a','Abrir pantalla del vendedor de prueba');link.href='/?venta_qa=1';actions.append(link);
+                const remove=button('Retirar vendedor de prueba');actions.append(remove);
+                remove.onclick=()=>{if(confirm('¿Retirar esta designación de prueba?'))run(()=>rpc('retirar_vendedor_venta_asistida_seguro',{p_designacion_id:r.designacion_id}));};
+            }else{
+                const label=make('label','MASS ID del vendedor de prueba '), field=make('input'), save=button('Asignar vendedor de prueba');
+                field.type='text';field.autocomplete='off';field.maxLength=40;label.append(field);actions.append(label,save);
+                save.onclick=()=>{
+                    const id=field.value.trim().toUpperCase();if(!id){field.focus();return;}
+                    if(attempt?.mass!==id)attempt={mass:id,key:crypto.randomUUID()};
+                    run(()=>rpc('designar_vendedor_venta_asistida_seguro',{p_mass_id:id,p_solicitud_id:attempt.key}).then(()=>{attempt=null;}));
+                };
+            }
+            for(const r of saldos){
+                actions.append(make('p',r.mass_id+' · Cobro simulado '+r.cobrado_por_vendedor+' '+r.moneda_codigo+
+                    ' · Recibido por Olgas '+r.recibido_del_vendedor+' · Pendiente '+r.pendiente_por_entregar+' '+r.moneda_codigo));
+                if(Number(r.pendiente_por_entregar)>0){
+                    const label=make('label','Importe recibido de prueba '), value=make('input'), receipt=button('Confirmar entrega de prueba');
+                    value.type='number';value.min='0.01';value.max=String(r.pendiente_por_entregar);value.step='0.01';value.required=true;
+                    label.append(value);actions.append(label,receipt);
+                    let last=null;
+                    receipt.onclick=()=>{
+                        if(!value.reportValidity())return;
+                        const amount=value.valueAsNumber;
+                        if(last?.amount!==amount)last={amount,key:crypto.randomUUID()};
+                        run(()=>rpc('confirmar_entrega_venta_asistida_segura',{p_designacion_id:r.designacion_id,p_moneda_codigo:r.moneda_codigo,p_importe:amount,p_solicitud_id:last.key}));
+                    };
+                }
+            }
+            const refresh=button('Actualizar plaza y entregas');refresh.onclick=()=>run();actions.append(refresh);
+        }catch(e){if(current())notice.textContent=e.message||'No se pudo consultar la plaza.';}
+        finally{working=false;actions.inert=false;}
+    }
+    box.addEventListener('toggle',()=>{if(box.open)run();});
+}
+
 async function massPilotoComprasMexico(org, actor) {
     if (location.hostname !== 'deploy-preview-12--tetokamasssorteospro.netlify.app' || !org || !actor) return null;
     try {
@@ -125697,6 +125788,7 @@ async function mostrarCatalogoInformativoComplementosC06() {
             detail.append(mexico);
             if (piloto) {
                 massMontarCompraMexicoQA(detail,piloto,'complemento',p.paquete_id,()=>1);
+                if(piloto.habilitado && p.paquete_codigo==='venta_asistida_1')massGestionarVendedorPrueba(detail,piloto);
             } else if (ofertasVerificadas && p.oferta_disponible===true) {
                 const abrir=button('Consultar oferta y condiciones');
                 abrir.addEventListener('click',async()=>{
