@@ -79,9 +79,9 @@
     notice.textContent = error?.message || "No se pudo consultar el folio. Inténtalo otra vez.";
     byId("mvaReintentar").hidden = false;
   }
-  async function fetchContext() {
+  async function fetchContext(folio = saved()) {
     const { data, error } = await supabaseClient.rpc("qa_consultar_pantalla_venta_asistida_segura", {
-      p_rifa_id: currentRaffle, p_folio: saved()
+      p_rifa_id: currentRaffle, p_folio: folio
     });
     if (error) throw error;
     return data;
@@ -97,7 +97,7 @@
       const info = await fetchContext();
       if (request !== refreshNumber || id !== destino()) return;
       context = info;
-      entry.hidden = !(info?.puede_preparar || info?.folio_actual);
+      entry.hidden = !(info?.puede_preparar || info?.folio_actual || info?.ultimo_emitido);
       if(ayuda)ayuda.textContent=entry.hidden?'Esta cuenta no tiene acceso a la venta de prueba. Revisa la designación y la vigencia con Olgas.':'Venta de boleto de prueba · Olgas Power Tools';
       if(ayuda && privada && info && entry.hidden)ayuda.textContent='La venta privada está cerrada. Olgas puede revisar las reglas y la fecha de cierre en su panel.';
       if (entry.hidden && dialog.open) close();
@@ -114,11 +114,84 @@
     dd.textContent = value;
     list.append(dt, dd);
   }
+  const campoNumeros = byId("mvaNumeros");
+  const leerNumeros = () => campoNumeros.value.trim().split(/[,\s]+/u).filter(Boolean);
+  const canonico = numero => numero.replace(/^0+(?=\d)/u, "");
+  function actualizarSeleccion() {
+    const numeros = new Set(leerNumeros().filter(n => /^\d{1,18}$/u.test(n)).map(canonico));
+    for (const boton of byId("mvaDisponibles").children) {
+      boton.setAttribute("aria-pressed", String(numeros.has(canonico(boton.value))));
+    }
+    byId("mvaCantidad").textContent = numeros.size === 1 ? "1 número seleccionado" : numeros.size + " números seleccionados";
+  }
+  campoNumeros.oninput = actualizarSeleccion;
+  byId("mvaDisponibles").onclick = event => {
+    const boton = event.target.closest("button");
+    if (!boton || busy) return;
+    const numeros = leerNumeros();
+    const quitar = boton.getAttribute("aria-pressed") === "true";
+    campoNumeros.value = (quitar ? numeros.filter(n => canonico(n) !== canonico(boton.value)) : [...numeros, boton.value]).join(", ");
+    actualizarSeleccion();
+  };
+  byId("mvaUltimo").onclick = () => {
+    if (!busy && context?.ultimo_emitido) {
+      saved(context.ultimo_emitido);
+      loadForm();
+    }
+  };
+
+  function textoComprobante(recibo) {
+    const numeros = recibo.numeros;
+    const fecha = new Intl.DateTimeFormat("es-MX", {dateStyle:"long", timeStyle:"short", timeZone:"America/Chicago"})
+      .format(new Date(recibo.emitido_en));
+    return [
+      "MASS Venta Asistida PRO · Comprobante de prueba",
+      recibo.rifa,
+      "Organizador: " + recibo.organizador,
+      "Comprador: " + recibo.comprador,
+      (numeros.length === 1 ? "Boleto: " : "Boletos: ") + numeros.join(", "),
+      "Cantidad: " + numeros.length,
+      "Total simulado: " + recibo.total + " " + recibo.moneda,
+      "Receptor del cobro simulado: " + (recibo.receptor === "vendedor" ? "Vendedor" : "Organizador"),
+      "Emisión: " + fecha + " (hora del centro de Texas)",
+      "Folio: " + recibo.folio,
+      "Prueba privada sin pago real ni participación en un sorteo."
+    ].join("\n");
+  }
+  byId("mvaCompartir").onclick = async () => {
+    const venta = draft;
+    if (busy || venta?.estado !== "emitida" || !venta.comprobante) return;
+    const texto = textoComprobante(venta.comprobante);
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({text:texto});
+        return;
+      } catch (error) {
+        if (error.name === "AbortError" || venta !== draft) return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(texto);
+      if (venta === draft) notice.textContent = "Comprobante copiado. Puedes pegarlo en el mensaje para el comprador.";
+    } catch {
+      if (venta !== draft) return;
+      byId("mvaCopiaManual").hidden = false;
+      const campo = byId("mvaTextoComprobante");
+      campo.value = texto;
+      campo.focus();
+      campo.select();
+      notice.textContent = "Copia el texto seleccionado para compartir el comprobante.";
+    }
+  };
+
   function summary(sale) {
     draft = sale;
+    byId("mvaCopiaManual").hidden = true;
+    byId("mvaTextoComprobante").value = "";
+    byId("mvaCompartir").hidden = sale.estado !== "emitida" || !sale.comprobante?.numeros?.length;
     form.hidden = true;
     byId("mvaResumen").hidden = false;
-    const label = { preparada: "Folio preparado", aceptada: "Aceptación registrada", emitida: "Boleto de prueba emitido", vencida: "Folio vencido" };
+    const label = { preparada: "Folio preparado", aceptada: "Aceptación registrada", emitida: sale.cantidad_boletos === 1 ? "Boleto de prueba emitido" : "Boletos de prueba emitidos", vencida: "Folio vencido" };
     byId("mvaEstado").textContent = label[sale.estado] || "Folio";
     const data = byId("mvaDatos");
     data.replaceChildren();
@@ -128,10 +201,11 @@
     line(data, "Total", sale.importe_total + " " + sale.moneda);
     line(data, "Receptor del pago", sale.receptor_previsto === "vendedor" ? "Vendedor" : "Organizador");
     line(data, "Folio", sale.folio);
+    byId("mvaEmitirQA").textContent = sale.cantidad_boletos === 1 ? "Confirmar cobro simulado y emitir boleto" : "Confirmar cobro simulado y emitir boletos";
     byId("mvaEmitirQA").hidden=sale.estado!=="aceptada" || !context?.puede_preparar;
     byId("mvaPasar").hidden = sale.estado !== "preparada" || !context?.puede_preparar;
     byId("mvaNueva").hidden = !context?.puede_preparar;
-    notice.textContent = sale.estado === "aceptada" ? "El comprador aceptó el folio. Confirma el cobro simulado para emitir el boleto de prueba." : "";
+    notice.textContent = sale.estado === "aceptada" ? "El comprador aceptó el folio. Confirma el cobro simulado para completar la emisión." : "";
     byId("mvaReintentar").hidden = true;
     byId("mvaEstado").focus();
   }
@@ -144,7 +218,19 @@
     notice.textContent = "";
     form.hidden = false;
     byId("mvaMoneda").replaceChildren(...context.monedas.map(code => new Option(code, code)));
-    byId("mvaNumeros").value=context.sugerido || '';
+    const disponibles = context.numeros_disponibles;
+    byId("mvaSelector").open = false;
+    byId("mvaSelector").hidden = !Array.isArray(disponibles);
+    byId("mvaUltimo").hidden = !context.ultimo_emitido;
+    campoNumeros.value = (Array.isArray(disponibles) ? disponibles[0] : context.sugerido) || "";
+    const opciones = (disponibles || []).map(numero => {
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.value = boton.textContent = numero;
+      return boton;
+    });
+    byId("mvaDisponibles").replaceChildren(...opciones);
+    actualizarSeleccion();
     byId("mvaNombre").focus();
   }
   async function loadForm() {
@@ -154,8 +240,13 @@
     form.hidden = byId("mvaResumen").hidden = true;
     notice.textContent = "Consultando folio…";
     try {
-      const info = await fetchContext();
+      let info = await fetchContext();
       if (version !== generation) return;
+      if (info?.ultimo_emitido && !info.puede_preparar && !info.folio_actual) {
+        info = await fetchContext(info.ultimo_emitido);
+        if (version !== generation) return;
+        if (info?.folio_actual) saved(info.folio_actual.folio);
+      }
       context = info;
       if (!info || (!info.puede_preparar && !info.folio_actual)) { close(); entry.hidden = true; return; }
       byId("mvaRifa").textContent = info.rifa;
@@ -192,8 +283,15 @@
     event.preventDefault();
     if (busy || !context?.puede_preparar || currentRaffle !== destino()) return;
     const name = byId("mvaNombre").value.trim();
-    const numbers = byId("mvaNumeros").value.trim().split(/[,\s]+/u);
-    if (!name || numbers.length!==1 || !numbers.every(n => /^\d{1,18}$/.test(n))) { notice.textContent = "Escribe el nombre y números base válidos."; return; }
+    const numbers = leerNumeros();
+    if (!name || !numbers.length || !numbers.every(n => /^\d{1,18}$/u.test(n))) {
+      notice.textContent = "Escribe el nombre del comprador y los números que quiere en este folio.";
+      return;
+    }
+    if (new Set(numbers.map(canonico)).size !== numbers.length) {
+      notice.textContent = "Hay números repetidos. Incluye cada número una sola vez.";
+      return;
+    }
     const body = {p_organizador_id:context.organizador_id,p_rifa_id:currentRaffle,p_nombre_titular:name,
       p_numeros_base:numbers,p_moneda_codigo:byId("mvaMoneda").value,p_receptor_previsto:byId("mvaReceptor").value};
     const input = JSON.stringify(body);

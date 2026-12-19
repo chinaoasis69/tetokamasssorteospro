@@ -124779,12 +124779,17 @@ function massMontarPagoOrganizadorC04J({host,adquisicionId,organizadorId,actorEs
 </script>
 <dialog class="mva-shell" id="ventaAsistida" aria-labelledby="mvaTitulo">
   <div class="mva-body" id="mvaVendedor">
-    <header class="mva-head"><h2 id="mvaTitulo">Venta de boleto de prueba</h2><button class="mva-link" id="mvaCerrar" type="button">Cerrar</button></header>
-    <p>Prueba de Olgas. Usa un nombre de prueba. El boleto queda fuera del sorteo y no requiere pago.</p><p class="mva-rifa" id="mvaRifa"></p>
+    <header class="mva-head"><h2 id="mvaTitulo">Venta de boletos de prueba</h2><button class="mva-link" id="mvaCerrar" type="button">Cerrar</button></header>
+    <p>Prueba de Olgas. Usa un nombre de prueba. Los boletos quedan fuera del sorteo y el cobro es simulado.</p><p class="mva-rifa" id="mvaRifa"></p>
     <form id="mvaFormulario">
       <label>Nombre de prueba del comprador<input maxlength="100" id="mvaNombre" autocomplete="off" required></label>
-      <label>Número del boleto de prueba<input id="mvaNumeros" required placeholder="Ej. 07" aria-describedby="mvaAyudaNumeros"></label>
-      <p class="mva-help" id="mvaAyudaNumeros">Puedes usar el número disponible sugerido.</p>
+      <label>Números del folio<input id="mvaNumeros" required placeholder="Ej. 01, 02, 03" aria-describedby="mvaAyudaNumeros"></label>
+      <p class="mva-help" id="mvaAyudaNumeros">Escribe uno o más números separados por comas o espacios.</p>
+      <details id="mvaSelector" hidden>
+        <summary>Elegir números disponibles</summary>
+        <div class="mva-numeros" id="mvaDisponibles" role="group" aria-label="Números disponibles"></div>
+      </details>
+      <p class="mva-help" id="mvaCantidad" aria-live="polite"></p>
       <div class="mva-columns">
         <label>Moneda<select id="mvaMoneda" required></select></label>
         <label>Quién recibirá el pago<select id="mvaReceptor" required>
@@ -124792,11 +124797,14 @@ function massMontarPagoOrganizadorC04J({host,adquisicionId,organizadorId,actorEs
         </select></label>
       </div>
       <button class="mva-primary" type="submit">Preparar folio</button>
+      <button id="mvaUltimo" type="button" class="mva-link" hidden>Ver último comprobante</button>
     </form>
     <section id="mvaResumen" hidden><h3 id="mvaEstado" tabindex="-1"></h3>
       <dl class="mva-lines" id="mvaDatos"></dl>
       <button id="mvaPasar" class="mva-primary" type="button">Pasar al comprador</button>
       <button id="mvaEmitirQA" class="mva-primary" type="button" hidden>Confirmar cobro simulado y emitir boleto</button>
+      <button id="mvaCompartir" class="mva-primary" type="button" hidden>Compartir comprobante</button>
+      <label id="mvaCopiaManual" hidden>Texto del comprobante<textarea id="mvaTextoComprobante" rows="8" readonly></textarea></label>
       <button id="mvaNueva" class="mva-link" type="button">Preparar otro folio</button>
     </section>
     <p id="mvaAviso" role="status" class="mva-status"></p>
