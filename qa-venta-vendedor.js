@@ -28,6 +28,7 @@
   let buyerPort = null;
   let frame = null;
   let startupTimer = null;
+  let apertura = null;
   let busy = false;
   let currentRaffle = null;
   // Only an opaque folio survives reload. The buyer's key belongs to the isolated frame.
@@ -43,6 +44,8 @@
   }
   function stopGuest() {
     clearTimeout(startupTimer);
+    apertura?.abort();
+    apertura = null;
     buyerPort?.close();
     buyerPort = null;
     frame = null;
@@ -207,7 +210,41 @@
     } catch (error) { if (version === generation) showError(error); }
     finally { if (version === generation) setBusy(false); }
   };
-  byId("mvaPasar").onclick = () => {
+  // Armar solo el formulario del comprador. El visor de despliegues puede añadir otros recursos al HTML servido.
+  async function cargarPantallaComprador(signal) {
+    const archivos = ["/qa-venta-comprador.html", "/qa-venta-comprador.js", "/qa-venta.css"];
+    const [html, js, css] = await Promise.all(archivos.map(async ruta => {
+      const res = await fetch(ruta, {signal, cache:"no-cache", credentials:"same-origin"});
+      if (!res.ok || new URL(res.url).origin !== location.origin) throw Error("No se pudo cargar el formulario del comprador.");
+      return res.text();
+    }));
+    const plantilla = document.createElement("template");
+    plantilla.innerHTML = html;
+    const cuerpo = plantilla.content.querySelector("main.mva-body");
+    if (!cuerpo?.querySelector("#aceptacion") || !cuerpo.querySelector("#aceptar")) {
+      throw Error("No se recibió el formulario del comprador.");
+    }
+    const doc = document.implementation.createHTMLDocument("Revisión del comprador · MASS");
+    doc.documentElement.lang = "es";
+    const nonce = crypto.randomUUID();
+    const politica = doc.createElement("meta");
+    politica.httpEquiv = "Content-Security-Policy";
+    politica.content = "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce +
+      "'; connect-src https://yrmuxelajgmmonbbvshj.supabase.co; base-uri 'none'; form-action 'none'";
+    doc.head.prepend(politica);
+    const estilo = doc.createElement("style");
+    estilo.setAttribute("nonce",nonce);
+    estilo.textContent = css;
+    doc.head.append(estilo);
+    const script = doc.createElement("script");
+    script.setAttribute("nonce",nonce);
+    script.textContent = js;
+    doc.body.className = "mva-guest";
+    doc.body.append(cuerpo.cloneNode(true),script);
+    return "<!doctype html>" + doc.documentElement.outerHTML;
+  }
+
+  byId("mvaPasar").onclick = async () => {
     if (busy || frame || draft?.estado !== "preparada") return;
     const version = generation;
     const folio = draft.folio;
@@ -221,11 +258,13 @@
     child.title = "Revisión del comprador sin cuenta MASS";
     child.setAttribute("sandbox", "allow-scripts");
     child.referrerPolicy = "no-referrer";
-    child.src = "/qa-venta-comprador.html";
+    apertura = new AbortController();
+    const {signal} = apertura;
+    guestBox.textContent = "Abriendo el folio del comprador…";
     const active = () => generation === version && frame === child;
-    child.onload = () => {
-      if (!active()) return;
-      buyerPort?.close();
+    window.addEventListener("message", event => {
+      if (!active() || buyerPort || event.source !== child.contentWindow ||
+          event.origin !== "null" || event.data?.accion !== "comprador_preparado") return;
       const channel = new MessageChannel();
       buyerPort = channel.port1;
       buyerPort.onmessage = async ({data}) => {
@@ -248,13 +287,22 @@
       };
       // A sandbox without allow-same-origin has an opaque origin. Transfer only to this frame.
       child.contentWindow.postMessage({accion:"iniciar", folio, url:SUPABASE_URL, anon:SUPABASE_KEY}, "*", [channel.port2]);
-    };
+    }, {signal});
     startupTimer = setTimeout(() => {
       if (!active()) return;
       stopGuest();
-      showError(new Error("La pantalla del comprador no respondió. Vuelve a abrir el folio."));
+      showError(new Error("El folio sigue preparado. Pulsa «Pasar al comprador» para reintentar."));
     }, 25000);
-    guestBox.replaceChildren(child);
+    try {
+      const pagina = await cargarPantallaComprador(signal);
+      if (!active()) return;
+      child.srcdoc = pagina;
+      guestBox.replaceChildren(child);
+    } catch (error) {
+      if (!active()) return;
+      stopGuest();
+      showError(new Error("No se pudo abrir el formulario. El mismo folio sigue preparado. Pulsa «Pasar al comprador»."));
+    }
   };
   document.addEventListener("mass:cambio-rifa-venta-asistida", findAccess);
   supabaseClient.auth.onAuthStateChange((_event, session) => {
