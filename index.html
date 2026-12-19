@@ -2033,6 +2033,7 @@ Selecciona una rifa
     </button>
 </div>
   <button id="massAccesoVentaInicio" class="btn-main" type="button" hidden>🎟️ MASS Venta Asistida PRO</button>
+  <button id="mvaHistorialInicio" class="btn-main" type="button" hidden aria-haspopup="dialog" aria-controls="mvaEntregas">Mis entregas</button>
 </div>
 
   <div class="card">
@@ -124789,6 +124790,7 @@ function massMontarPagoOrganizadorC04J({host,adquisicionId,organizadorId,actorEs
   <div class="mva-body" id="mvaVendedor">
     <header class="mva-head"><h2 id="mvaTitulo">Venta de boletos de prueba</h2><button class="mva-link" id="mvaCerrar" type="button">Cerrar</button></header>
     <p>Prueba de Olgas. Usa un nombre de prueba. Los boletos quedan fuera del sorteo y el cobro es simulado.</p><p class="mva-rifa" id="mvaRifa"></p>
+    <button id="mvaAbrirEntregas" type="button" class="mva-link" aria-haspopup="dialog" aria-controls="mvaEntregas">Mis entregas</button>
     <form id="mvaFormulario">
       <label>Nombre de prueba del comprador<input maxlength="100" id="mvaNombre" autocomplete="off" required></label>
       <label>Números del folio<input id="mvaNumeros" required placeholder="Ej. 01, 02, 03" aria-describedby="mvaAyudaNumeros"></label>
@@ -124819,6 +124821,16 @@ function massMontarPagoOrganizadorC04J({host,adquisicionId,organizadorId,actorEs
     <button id="mvaReintentar" type="button" class="mva-link" hidden>Volver a consultar</button>
   </div>
   <div id="mvaInvitado" hidden></div>
+</dialog>
+<dialog class="mva-shell" id="mvaEntregas" aria-labelledby="mvaTituloEntregas">
+  <div class="mva-body">
+    <header class="mva-head"><h2 id="mvaTituloEntregas">Mis entregas</h2><button id="mvaCerrarEntregas" type="button" class="mva-link">Cerrar</button></header>
+    <p>Entregas de prueba confirmadas por Olgas Power Tools.</p>
+    <button id="mvaActualizarEntregas" type="button" class="mva-link">Actualizar entregas</button>
+    <p id="mvaAvisoEntregas" class="mva-status" role="status"></p>
+    <div id="mvaListaEntregas"></div>
+    <button id="mvaMasEntregas" type="button" class="mva-link" hidden>Ver más entregas</button>
+  </div>
 </dialog>
 </body>
 </html>

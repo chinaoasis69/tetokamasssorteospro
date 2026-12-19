@@ -20,6 +20,12 @@
     panel.append(ayuda,entry);document.body.prepend(panel);
   }
   const accesoInicio = byId('massAccesoVentaInicio');
+  const historialInicio = byId('mvaHistorialInicio');
+  const entregas = byId('mvaEntregas');
+  const listaEntregas = byId('mvaListaEntregas');
+  const avisoEntregas = byId('mvaAvisoEntregas');
+  let consultaEntregas = 0;
+  let ultimaEntrega = null;
   const rutaVentaPrivada = '/?venta_qa=1&dinamica=privada&abrir=1';
   let abrirAlEntrar = privada && consulta.get('abrir') === '1';
   let revisionInicio = 0;
@@ -142,6 +148,17 @@
     const piloto = gestion.value;
     accesoActual = vendedor || piloto ? { actor, vendedor, piloto } : null;
     accesoInicio.hidden = !accesoActual;
+    if (info?.puede_preparar || info?.ultimo_emitido) {
+      historialInicio.hidden = true;
+    } else {
+      // El vendedor retirado conserva sus comprobantes en modo de consulta.
+      try {
+        const {data, error} = await consultarEntregas(null, 1);
+        if (revision === revisionInicio) historialInicio.hidden = Boolean(error) || !data?.length;
+      } catch {
+        if (revision === revisionInicio) historialInicio.hidden = true;
+      }
+    }
   }
 
   accesoInicio.onclick = async () => {
@@ -226,31 +243,131 @@
       "Prueba privada sin pago real ni participación en un sorteo."
     ].join("\n");
   }
-  byId("mvaCompartir").onclick = async () => {
-    const venta = draft;
-    if (busy || venta?.estado !== "emitida" || !venta.comprobante) return;
-    const texto = textoComprobante(venta.comprobante);
+  async function compartirTexto(texto, vigente, estado, copia, campo, mensajeCopiado) {
     if (typeof navigator.share === "function") {
       try {
         await navigator.share({text:texto});
         return;
       } catch (error) {
-        if (error.name === "AbortError" || venta !== draft) return;
+        if (error.name === "AbortError" || !vigente()) return;
       }
     }
     try {
       await navigator.clipboard.writeText(texto);
-      if (venta === draft) notice.textContent = "Comprobante copiado. Puedes pegarlo en el mensaje para el comprador.";
+      if (vigente()) estado.textContent = mensajeCopiado;
     } catch {
-      if (venta !== draft) return;
-      byId("mvaCopiaManual").hidden = false;
-      const campo = byId("mvaTextoComprobante");
+      if (!vigente()) return;
+      copia.hidden = false;
       campo.value = texto;
       campo.focus();
       campo.select();
-      notice.textContent = "Copia el texto seleccionado para compartir el comprobante.";
+      estado.textContent = "Copia el texto seleccionado para compartir el comprobante.";
     }
+  }
+
+  byId("mvaCompartir").onclick = () => {
+    const venta = draft;
+    if (busy || venta?.estado !== "emitida" || !venta.comprobante) return;
+    compartirTexto(textoComprobante(venta.comprobante), () => venta === draft, notice,
+      byId("mvaCopiaManual"), byId("mvaTextoComprobante"),
+      "Comprobante copiado. Puedes pegarlo en el mensaje para el comprador.");
   };
+
+  function consultarEntregas(ultima, limite) {
+    return supabaseClient.rpc('qa_mis_entregas_venta_asistida', {
+      p_antes: ultima?.confirmado_en ?? null, p_folio_antes: ultima?.folio ?? null, p_limite: limite
+    });
+  }
+
+  function verEntrega(recibo) {
+    const ficha = document.createElement('details');
+    const resumen = document.createElement('summary');
+    const datos = document.createElement('dl');
+    datos.className = 'mva-lines';
+    const fecha = new Intl.DateTimeFormat('es-MX', {
+      dateStyle:'long', timeStyle:'medium', timeZone:'America/Chicago'
+    }).format(new Date(recibo.confirmado_en));
+    const dinero = valor => Number(valor).toLocaleString('es-MX', {
+      minimumFractionDigits:2, maximumFractionDigits:2
+    }) + ' ' + recibo.moneda;
+    resumen.textContent = dinero(recibo.importe) + ' · ' + fecha;
+    const campos = [
+      ['Recibido por', recibo.organizador],
+      ['Vendedor', recibo.vendedor_mass_id],
+      ['Importe de esta entrega', dinero(recibo.importe)],
+      ['Pendiente al confirmar', dinero(recibo.pendiente_al_confirmar)],
+      ['Confirmación', fecha + ' (hora del centro de Texas)'],
+      ['Folio de entrega', recibo.folio]
+    ];
+    for (const [nombre, valor] of campos) line(datos, nombre, valor);
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'mva-primary';
+    boton.textContent = 'Compartir comprobante de entrega';
+    const copia = document.createElement('label');
+    copia.textContent = 'Texto del comprobante de entrega';
+    const campo = document.createElement('textarea');
+    campo.rows = 8;
+    campo.readOnly = true;
+    copia.append(campo);
+    copia.hidden = true;
+    const estado = document.createElement('p');
+    estado.setAttribute('role','status');
+    boton.onclick = () => {
+      const texto = ['MASS Venta Asistida PRO · Comprobante de entrega de prueba',
+        ...campos.map(([nombre, valor]) => nombre + ': ' + valor),
+        'Entrega simulada sin movimiento de dinero real.'].join('\n');
+      compartirTexto(texto, () => entregas.open && ficha.isConnected, estado, copia, campo,
+        'Comprobante de entrega copiado. Puedes pegarlo en un mensaje.');
+    };
+    ficha.append(resumen, datos, boton, estado, copia);
+    return ficha;
+  }
+
+  async function cargarEntregas(continuar) {
+    const version = ++consultaEntregas;
+    const mas = byId('mvaMasEntregas');
+    if (!continuar) {
+      listaEntregas.replaceChildren();
+      ultimaEntrega = null;
+    }
+    mas.hidden = true;
+    avisoEntregas.textContent = 'Consultando entregas…';
+    try {
+      const {data, error} = await consultarEntregas(ultimaEntrega, 21);
+      if (version !== consultaEntregas || !entregas.open) return;
+      if (error || !Array.isArray(data)) throw error || Error();
+      const pagina = data.slice(0,20);
+      listaEntregas.append(...pagina.map(verEntrega));
+      if (pagina.length) ultimaEntrega = pagina[pagina.length - 1];
+      mas.hidden = data.length <= 20;
+      avisoEntregas.textContent = listaEntregas.childElementCount ? '' : 'Aún no tienes entregas confirmadas.';
+    } catch (error) {
+      if (version !== consultaEntregas || !entregas.open) return;
+      mas.hidden = !continuar;
+      avisoEntregas.textContent = error?.code === 'PGRST202'
+        ? 'El historial estará disponible al instalar VENTA-ASISTIDA-18.'
+        : 'No se pudieron consultar las entregas. Vuelve a intentarlo.';
+    }
+  }
+
+  function abrirEntregas() {
+    if (!userId || entregas.open) return;
+    entregas.showModal();
+    cargarEntregas(false);
+  }
+  function cerrarEntregas() {
+    ++consultaEntregas;
+    if (entregas.open) entregas.close();
+    listaEntregas.replaceChildren();
+    avisoEntregas.textContent = '';
+    ultimaEntrega = null;
+  }
+  byId('mvaAbrirEntregas').onclick = historialInicio.onclick = abrirEntregas;
+  byId('mvaActualizarEntregas').onclick = () => cargarEntregas(false);
+  byId('mvaMasEntregas').onclick = () => cargarEntregas(true);
+  byId('mvaCerrarEntregas').onclick = cerrarEntregas;
+  entregas.oncancel = event => { event.preventDefault(); cerrarEntregas(); };
 
   function summary(sale) {
     draft = sale;
@@ -475,6 +592,8 @@
     const id = session?.user?.id || null;
     if (id === userId) return;
     userId = id;
+    cerrarEntregas();
+    historialInicio.hidden = true;
     ++revisionInicio;
     accesoActual = null;
     accesoInicio.hidden = true;
@@ -488,5 +607,5 @@
     setTimeout(findAccess, 0);
   });
   window.addEventListener("pageshow", findAccess);
-  window.addEventListener("pagehide", close);
+  window.addEventListener("pagehide", () => { cerrarEntregas(); close(); });
 })();

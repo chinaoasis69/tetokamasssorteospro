@@ -43,3 +43,8 @@ dialog.mva-shell {width:min(40rem,calc(100% - 1.25rem));max-height:90dvh;padding
 #massAccesoVentaInicio[hidden] {display:none!important}
 .mva-gestion-inicio {max-width:48rem;margin:1rem auto;padding:1rem;text-align:left}
 .mva-gestion-inicio :is(input,button,a) {max-width:100%}
+
+#mvaHistorialInicio[hidden] {display:none!important}
+#mvaListaEntregas details {border-top:1px solid #42523f;padding:.75rem 0}
+#mvaListaEntregas summary {cursor:pointer;font-weight:650}
+#mvaListaEntregas textarea {width:100%}
