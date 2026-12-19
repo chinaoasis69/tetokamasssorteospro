@@ -2008,6 +2008,7 @@ Selecciona una rifa
 <!-- MASS PUNTO AUTORIZADO - ENTRADA DEL OPERADOR -->
 <!-- ===================================================== -->
 
+<div class="mass-accesos-operativos">
 <div
     id="entradaMassPuntoOperador"
     style="
@@ -2030,7 +2031,9 @@ Selecciona una rifa
     >
         🏪 MASS Punto Autorizado
     </button>
-</div>	
+</div>
+  <button id="massAccesoVentaInicio" class="btn-main" type="button" hidden>🎟️ MASS Venta Asistida PRO</button>
+</div>
 
   <div class="card">
     <h2>🎟 Centro de Compra</h2>
@@ -50296,7 +50299,7 @@ async function gestionarColaboradorMiEquipoOrganizador(
   await mostrarMiEquipoOrganizador();
 }
 
-async function seleccionarOrganizadorAdmin(id){
+async function seleccionarOrganizadorAdmin(id, mostrarSeccion, vigente = () => true){
 
   const { data, error } = await supabaseClient
     .from("organizadores")
@@ -50304,6 +50307,7 @@ async function seleccionarOrganizadorAdmin(id){
     .eq("id", id)
     .single();
 
+  if (!vigente()) return;
   if(error){
     console.error(error);
     alert("❌ Error seleccionando organizador");
@@ -50315,6 +50319,7 @@ localStorage.setItem("admin_organizador_id", data.id);
 localStorage.setItem("organizador_admin_id", data.id);
 
 await cargarRifasPublicas();
+if (!vigente()) return;
 
 document.getElementById("panelSuperAdmin").style.display = "none";
 document.getElementById("panelAdmin").style.display = "block";
@@ -50330,9 +50335,12 @@ if(btnVolverSuperAdmin){
     }
 }	
 
-alert("✅ Entrando al panel de: " + data.nombre);
-
-mostrarDashboardOrganizador();
+if (mostrarSeccion) {
+    await mostrarSeccion();
+} else {
+    alert("✅ Entrando al panel de: " + data.nombre);
+    mostrarDashboardOrganizador();
+}
 	
 }	
 
@@ -125616,18 +125624,25 @@ function massMontarResumenContratacionC02({host, paquete, moneda, organizadorId,
 
 <script>
 // C06: catálogo informativo del organizador; una sola RPC de lectura, sin checkout.
-function massGestionarVendedorPrueba(host, piloto) {
+function massGestionarVendedorPrueba(host, piloto, puedeVender) {
     const make=(tag,text)=>{const node=document.createElement(tag); if(text)node.textContent=text;return node;};
     const button=text=>{const b=make('button',text);b.type='button';return b;};
-    const box=make('details'), actions=make('div'), notice=make('p');
-    box.append(make('summary','Administrar vendedor de prueba'),actions,notice);
+    const box=make('section'), actions=make('div'), notice=make('p');
+    box.className='mva-gestion-inicio';
+    box.tabIndex=-1;
+    box.append(make('h3','MASS Venta Asistida PRO'),make('p','Administrar vendedor de prueba'),actions,notice);
+    if(puedeVender){
+        const vender=make('a','Vender boletos de prueba');
+        vender.href='/?venta_qa=1&dinamica=privada&abrir=1';
+        box.insertBefore(vender,actions);
+    }
     notice.setAttribute('role','status');host.append(box);
     const org=piloto.organizador_id;
     let working=false,attempt=null;
     const current=()=>box.isConnected && (localStorage.getItem('admin_organizador_id')||localStorage.getItem('organizador_id'))===org;
     async function rpc(name,args={}) {
         const u=await massR3EsperarConsultaPublica(supabaseClient.auth.getUser());
-        if(!current() || u.error || u.data?.user?.id!==piloto.actor)throw Error('La sesión cambió. Abre de nuevo el catálogo.');
+        if(!current() || u.error || u.data?.user?.id!==piloto.actor)throw Error('La sesión cambió. Vuelve a abrir Venta Asistida.');
         const {data,error}=await massR3EsperarConsultaPublica(supabaseClient.rpc('qa_'+name,{p_organizador_id:org,...args}));
         if(error)throw Error(error.code==='PGRST202'?'Instala VENTA-ASISTIDA-15 y vuelve a abrir esta tarjeta.':error.message);
         return data;
@@ -125645,7 +125660,10 @@ function massGestionarVendedorPrueba(host, piloto) {
             if(rows.length){
                 const r=rows[0];
                 actions.append(make('p','Vendedor de prueba asignado · '+r.mass_id));
-                const link=make('a','Abrir pantalla del vendedor de prueba');link.href='/?venta_qa=1&dinamica=privada';actions.append(link);
+                if (!puedeVender) {
+                    const enlace=make('a','Enlace para el vendedor de prueba');
+                    enlace.href='/?venta_qa=1&dinamica=privada';actions.append(enlace);
+                }
                 const remove=button('Retirar vendedor de prueba');actions.append(remove);
                 remove.onclick=()=>{if(confirm('¿Retirar esta designación de prueba?'))run(()=>rpc('retirar_vendedor_venta_asistida_seguro',{p_designacion_id:r.designacion_id}));};
             }else{
@@ -125677,7 +125695,8 @@ function massGestionarVendedorPrueba(host, piloto) {
         }catch(e){if(current())notice.textContent=e.message||'No se pudo consultar la plaza.';}
         finally{working=false;actions.inert=false;}
     }
-    box.addEventListener('toggle',()=>{if(box.open)run();});
+    box.focus();
+    run();
 }
 
 async function massPilotoComprasMexico(org, actor) {
@@ -125894,7 +125913,6 @@ async function mostrarCatalogoInformativoComplementosC06() {
             detail.append(mexico);
             if (piloto) {
                 massMontarCompraMexicoQA(detail,piloto,'complemento',p.paquete_id,()=>1);
-                if(piloto.habilitado && p.paquete_codigo==='venta_asistida_1')massGestionarVendedorPrueba(detail,piloto);
             } else if (ofertasVerificadas && p.oferta_disponible===true) {
                 const abrir=button('Consultar oferta y condiciones');
                 abrir.addEventListener('click',async()=>{

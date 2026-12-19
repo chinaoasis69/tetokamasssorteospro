@@ -35,3 +35,11 @@ dialog.mva-shell {width:min(40rem,calc(100% - 1.25rem));max-height:90dvh;padding
 .mva-numeros button {margin:0;padding:.5rem;border:1px solid #577450;border-radius:.4rem;background:#19221b;color:#effbe7}
 .mva-numeros button[aria-pressed="true"] {background:#ceffa9;border-color:#ceffa9;color:#11210c;font-weight:bold}
 #mvaCopiaManual textarea {width:100%;font:inherit}
+
+.mass-accesos-operativos {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.6rem}
+.mass-accesos-operativos #entradaMassPuntoOperador {padding:0!important}
+.mass-accesos-operativos .btn-main {margin:10px 0}
+#massAccesoVentaInicio {background:#39ff14;border-color:#39ff14;color:#111;font-weight:bold}
+#massAccesoVentaInicio[hidden] {display:none!important}
+.mva-gestion-inicio {max-width:48rem;margin:1rem auto;padding:1rem;text-align:left}
+.mva-gestion-inicio :is(input,button,a) {max-width:100%}

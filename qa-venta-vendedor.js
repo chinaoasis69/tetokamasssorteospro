@@ -19,6 +19,11 @@
     ayuda.textContent='Inicia sesión con la cuenta MASS que Olgas designó para la prueba.';
     panel.append(ayuda,entry);document.body.prepend(panel);
   }
+  const accesoInicio = byId('massAccesoVentaInicio');
+  const rutaVentaPrivada = '/?venta_qa=1&dinamica=privada&abrir=1';
+  let abrirAlEntrar = privada && consulta.get('abrir') === '1';
+  let revisionInicio = 0;
+  let accesoActual = null;
   let userId = null;
   let generation = 0;
   let refreshNumber = 0;
@@ -101,6 +106,10 @@
       if(ayuda)ayuda.textContent=entry.hidden?'Esta cuenta no tiene acceso a la venta de prueba. Revisa la designación y la vigencia con Olgas.':'Venta de boleto de prueba · Olgas Power Tools';
       if(ayuda && privada && info && entry.hidden)ayuda.textContent='La venta privada está cerrada. Olgas puede revisar las reglas y la fecha de cierre en su panel.';
       if (entry.hidden && dialog.open) close();
+      if (abrirAlEntrar && !entry.hidden && !dialog.open) {
+        abrirAlEntrar = false;
+        entry.click();
+      }
     } catch {
       // A missing migration or transient failure must leave ordinary ticket purchases usable.
       if (request === refreshNumber && !dialog.open) {
@@ -108,6 +117,65 @@
       }
     }
   }
+  async function buscarGestion(actor) {
+    const {data, error} = await supabaseClient.from('admin_organizadores')
+      .select('organizador_id').eq('auth_user_id', actor).eq('activo', true);
+    if (error || !data || actor !== userId) return null;
+    const organizaciones = [...new Set(data.map(row => row.organizador_id).filter(Boolean))];
+    const pilotos = await Promise.all(organizaciones.map(org => massPilotoComprasMexico(org, actor)));
+    return pilotos.find(piloto => piloto?.habilitado) || null;
+  }
+
+  async function actualizarAccesoInicio() {
+    const revision = ++revisionInicio;
+    const actor = userId;
+    if (!actor) return;
+    const [venta, gestion] = await Promise.allSettled([
+      supabaseClient.rpc('qa_consultar_pantalla_venta_asistida_segura', {
+        p_rifa_id: rifaPrivadaOlgas, p_folio: null
+      }),
+      buscarGestion(actor)
+    ]);
+    if (revision !== revisionInicio || userId !== actor) return;
+    const info = venta.value?.error ? null : venta.value?.data;
+    const vendedor = info?.rifa_id === rifaPrivadaOlgas;
+    const piloto = gestion.value;
+    accesoActual = vendedor || piloto ? { actor, vendedor, piloto } : null;
+    accesoInicio.hidden = !accesoActual;
+  }
+
+  accesoInicio.onclick = async () => {
+    const acceso = accesoActual;
+    if (!acceso || acceso.actor !== userId || accesoInicio.disabled) return;
+    if (!acceso.piloto) {
+      if (privada && !entry.hidden) entry.click();
+      else location.assign(rutaVentaPrivada);
+      return;
+    }
+    accesoInicio.disabled = true;
+    try {
+      const piloto = await buscarGestion(acceso.actor);
+      if (userId !== acceso.actor) return;
+      if (!piloto) {
+        await actualizarAccesoInicio();
+        return;
+      }
+      await seleccionarOrganizadorAdmin(piloto.organizador_id, () => {
+        if (userId !== piloto.actor) return;
+        const host = byId('adminContenido');
+        host.replaceChildren();
+        massGestionarVendedorPrueba(host, piloto, acceso.vendedor);
+      }, () => userId === piloto.actor);
+    } finally {
+      accesoInicio.disabled = false;
+    }
+  };
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) actualizarAccesoInicio();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') actualizarAccesoInicio();
+  });
   function line(list, title, value) {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
     dt.textContent = title;
@@ -407,6 +475,11 @@
     const id = session?.user?.id || null;
     if (id === userId) return;
     userId = id;
+    ++revisionInicio;
+    accesoActual = null;
+    accesoInicio.hidden = true;
+    document.querySelector('#adminContenido > .mva-gestion-inicio')?.remove();
+    setTimeout(actualizarAccesoInicio, 0);
     ++refreshNumber;
     close();
     entry.hidden = true;
