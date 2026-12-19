@@ -21221,6 +21221,8 @@ else if (
                 borradorActual.puede_publicar === true
                     ? `
                         <button
+                            id="publicarReglas-${borradorActual.regla_id}"
+                            aria-describedby="motivoPublicacion-${borradorActual.regla_id}"
                             onclick="publicarReglasOficialesUI(
                                 '${rifaIdSeguro}',
                                 '${borradorActual.regla_id}'
@@ -21228,6 +21230,7 @@ else if (
                         >
                             📢 Publicar
                         </button>
+                        <p id="motivoPublicacion-${borradorActual.regla_id}" role="status" hidden></p>
                     `
                     : ""
             }
@@ -26208,6 +26211,19 @@ async function publicarReglasOficialesUI(
                 "Error publicando Reglas Oficiales:",
                 error
             );
+
+            if (error.message?.trim() === "REGLAS_PROTEGIDAS_POR_VENTAS") {
+                const mensaje = "Esta dinámica ya tiene ventas. El borrador sigue guardado y no se puede publicar en esta dinámica. Publica las reglas de la siguiente dinámica antes de la primera venta.";
+                const motivo = document.getElementById("motivoPublicacion-" + reglaIdSeguro);
+                const boton = document.getElementById("publicarReglas-" + reglaIdSeguro);
+                if (motivo && boton) {
+                    motivo.hidden = false;
+                    motivo.textContent = mensaje;
+                    boton.disabled = true;
+                }
+                alert(mensaje);
+                return;
+            }
 
             alert(
                 "❌ No fue posible publicar las Reglas Oficiales.\n\n" +
