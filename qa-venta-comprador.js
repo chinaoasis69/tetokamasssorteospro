@@ -2,6 +2,7 @@
   "use strict";
   const get = id => document.getElementById(id);
   const notice = get("aviso"), form = get("aceptacion");
+  const origenVendedor = "https://deploy-preview-12--tetokamasssorteospro.netlify.app";
   const project = "https://yrmuxelajgmmonbbvshj.supabase.co";
   let port, folio, publicKey, key, pairing, digest, timer, pending = false;
   const lifetime = new AbortController();
@@ -78,7 +79,7 @@
     } catch (error) { fail(error); }
   }
   window.addEventListener("message", function open(event) {
-    if (event.source !== parent || parent === window || event.origin !== new URL(location.href).origin) return;
+    if (event.source !== parent || parent === window || event.origin !== origenVendedor) return;
     const setup = event.data;
     if (setup?.accion !== "iniciar" || setup.url !== project || !setup.anon || !setup.folio || !event.ports[0]) return;
     window.removeEventListener("message",open);
@@ -91,6 +92,7 @@
     port.postMessage({accion:"listo"});
     pair();
   });
+  if (parent !== window) parent.postMessage({accion:"comprador_preparado"}, origenVendedor);
   get("devolver").onclick = () => {
     lifetime.abort(); clearTimeout(timer); key = pairing = digest = null;
     port?.postMessage({accion:"devolver"}); get("devolver").disabled = true;
