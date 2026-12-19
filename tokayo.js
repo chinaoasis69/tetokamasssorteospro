@@ -26,6 +26,10 @@
     "plan planes", "divisa divisas moneda monedas", "comenzar empezar empiezo empieza comienzo",
     "pagar pago pague pagado pagados", "contacto contactar contactarme comunicarme",
     "contrasena clave password", "publicar publico", "activar activo activacion",
+    "vendedor vendedores vendedora vendedoras", "entrega entregas", "folio folios",
+    "comprobante comprobantes recibo recibos", "compartir comparto comparte enviarme mandarme",
+    "designar designo designado designada asignar asigno", "retirar retiro retirado quitar revocar",
+    "cuenta cuentas", "pendiente pendientes", "varios varias multiples", "aceptar acepto acepta",
     "vence vencen vencimiento caduca caducan", "reembolso reembolsos devolver devolucion"
   ];
   const equivalencias = new Map();
