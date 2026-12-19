@@ -20680,6 +20680,24 @@ function consultarReglasPublicadasMass(rifaId) {
     return supabaseClient.rpc("obtener_reglas_oficiales_publicas_seguras", { p_rifa_id: rifaId });
 }
 
+const rifaPrivadaOlgas = 'eff376c8-4d4e-4581-9faa-1d90df365b14';
+
+function consultarRpcReglasOrganizador(nombre, parametros) {
+    if (parametros.p_rifa_id !== rifaPrivadaOlgas) {
+        return supabaseClient.rpc(nombre, parametros);
+    }
+    const acciones = {
+        listar_reglas_oficiales_admin_seguro: 'consultar',
+        guardar_borrador_reglas_oficiales_seguro: 'guardar',
+        publicar_reglas_oficiales_seguro: 'publicar'
+    };
+    return supabaseClient.rpc('qa_reglas_dinamica_privada_olgas', {
+        p_rifa_id: rifaPrivadaOlgas,
+        p_accion: acciones[nombre],
+        p_datos: { ...parametros, revision_qa: document.getElementById('adminContenido')?.dataset.revisionReglasQa }
+    });
+}
+
 async function abrirReglasOficialesRifa(
     rifaId,
     soloLectura = false
@@ -21049,7 +21067,7 @@ if (soloLectura === true) {
         const {
             data,
             error
-        } = await supabaseClient.rpc(
+        } = await consultarRpcReglasOrganizador(
             "listar_reglas_oficiales_admin_seguro",
             {
                 p_rifa_id:
@@ -21119,6 +21137,10 @@ if (soloLectura === true) {
             return;
         }
 
+
+        if (rifaIdSeguro === rifaPrivadaOlgas) {
+            cont.dataset.revisionReglasQa = respuesta.revision_qa;
+        }
 
         const documentos =
             Array.isArray(
@@ -21606,7 +21628,7 @@ async function abrirEditorReglasOficiales(
         const {
             data,
             error
-        } = await supabaseClient.rpc(
+        } = await consultarRpcReglasOrganizador(
             "listar_reglas_oficiales_admin_seguro",
             {
                 p_rifa_id:
@@ -21659,6 +21681,10 @@ async function abrirEditorReglasOficiales(
             return;
         }
 
+
+        if (rifaIdSeguro === rifaPrivadaOlgas) {
+            cont.dataset.revisionReglasQa = respuesta.revision_qa;
+        }
 
         const documentos =
             Array.isArray(
@@ -25983,7 +26009,7 @@ restricciones_otro:
             ({
                 data,
                 error
-            } = await supabaseClient.rpc(
+            } = await consultarRpcReglasOrganizador(
                 "guardar_borrador_reglas_oficiales_seguro",
                 {
                     p_regla_id:
@@ -26190,7 +26216,7 @@ async function publicarReglasOficialesUI(
         const {
             data,
             error
-        } = await supabaseClient.rpc(
+        } = await consultarRpcReglasOrganizador(
             "publicar_reglas_oficiales_seguro",
             {
                 p_regla_id:
@@ -125605,10 +125631,13 @@ function massGestionarVendedorPrueba(host, piloto) {
             const [rows,saldos]=await Promise.all([rpc('listar_vendedores_venta_asistida_seguro'),rpc('resumen_entregas_venta_asistida_seguro')]);
             if(!current())return;
             actions.replaceChildren();notice.textContent='';
+            const reglas=button('Reglas de la dinámica privada de Olgas');
+            reglas.onclick=()=>abrirReglasOficialesRifa(rifaPrivadaOlgas);
+            actions.append(reglas);
             if(rows.length){
                 const r=rows[0];
                 actions.append(make('p','Vendedor de prueba asignado · '+r.mass_id));
-                const link=make('a','Abrir pantalla del vendedor de prueba');link.href='/?venta_qa=1';actions.append(link);
+                const link=make('a','Abrir pantalla del vendedor de prueba');link.href='/?venta_qa=1&dinamica=privada';actions.append(link);
                 const remove=button('Retirar vendedor de prueba');actions.append(remove);
                 remove.onclick=()=>{if(confirm('¿Retirar esta designación de prueba?'))run(()=>rpc('retirar_vendedor_venta_asistida_seguro',{p_designacion_id:r.designacion_id}));};
             }else{
